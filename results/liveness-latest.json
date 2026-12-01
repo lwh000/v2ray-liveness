@@ -1,6 +1,6 @@
 {
- "date": "2026-11-30",
- "tested_at": "2026-11-30T17:19:38+0000",
+ "date": "2026-12-01",
+ "tested_at": "2026-12-01T01:37:11+0000",
  "method": "direct dial from cloud box, xray + curl gstatic generate_204, 8s timeout",
  "results": [
   {
@@ -8,9 +8,9 @@
    "grade": "A",
    "score": 100,
    "tested": 14,
-   "alive": 2,
+   "alive": 10,
    "unsupported": 1,
-   "alive_rate": 0.14285714285714285
+   "alive_rate": 0.7142857142857143
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/Alirewa/V2ray-Configs@main/sub1.txt",
@@ -26,18 +26,18 @@
    "grade": "A",
    "score": 100,
    "tested": 12,
-   "alive": 4,
+   "alive": 8,
    "unsupported": 3,
-   "alive_rate": 0.3333333333333333
+   "alive_rate": 0.6666666666666666
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/mihomo.yaml",
    "grade": "A",
    "score": 100,
-   "tested": 14,
-   "alive": 0,
-   "unsupported": 0,
-   "alive_rate": 0.0
+   "tested": 11,
+   "alive": 8,
+   "unsupported": 4,
+   "alive_rate": 0.7272727272727273
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/zhuhaiuk/free-nodes@main/clash_config.yaml",
@@ -88,19 +88,19 @@
    "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/all.yaml",
    "grade": "A",
    "score": 100,
-   "tested": 0,
-   "alive": 0,
-   "unsupported": 0,
-   "alive_rate": null
+   "tested": 11,
+   "alive": 7,
+   "unsupported": 4,
+   "alive_rate": 0.6363636363636364
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/base64.txt",
    "grade": "A",
    "score": 100,
-   "tested": 4,
-   "alive": 1,
-   "unsupported": 1,
-   "alive_rate": 0.25
+   "tested": 13,
+   "alive": 8,
+   "unsupported": 2,
+   "alive_rate": 0.6153846153846154
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/zhuhaiuk/free-nodes@main/nodes.txt",
@@ -116,9 +116,9 @@
    "grade": "A",
    "score": 99.6,
    "tested": 13,
-   "alive": 2,
+   "alive": 5,
    "unsupported": 2,
-   "alive_rate": 0.15384615384615385
+   "alive_rate": 0.38461538461538464
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/mahdibland/ShadowsocksAggregator@master/Eternity.yml",
@@ -143,27 +143,27 @@
    "grade": "A",
    "score": 99.0,
    "tested": 14,
-   "alive": 2,
+   "alive": 5,
    "unsupported": 1,
-   "alive_rate": 0.14285714285714285
+   "alive_rate": 0.35714285714285715
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/free18/v2ray@main/c.yaml",
    "grade": "A",
    "score": 97.4,
    "tested": 14,
-   "alive": 5,
+   "alive": 11,
    "unsupported": 1,
-   "alive_rate": 0.35714285714285715
+   "alive_rate": 0.7857142857142857
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/free-nodes/v2rayfree@main/sub",
    "grade": "A",
    "score": 97.1,
-   "tested": 15,
-   "alive": 1,
-   "unsupported": 0,
-   "alive_rate": 0.06666666666666667
+   "tested": 13,
+   "alive": 8,
+   "unsupported": 2,
+   "alive_rate": 0.6153846153846154
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/Alirewa/V2ray-Configs@main/sub2.txt",
@@ -178,19 +178,19 @@
    "url": "https://cdn.jsdelivr.net/gh/ermaozi/get_subscribe@main/subscribe/v2ray.txt",
    "grade": "A",
    "score": 90.0,
-   "tested": 14,
-   "alive": 5,
-   "unsupported": 1,
-   "alive_rate": 0.35714285714285715
+   "tested": 13,
+   "alive": 0,
+   "unsupported": 2,
+   "alive_rate": 0.0
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/ermaozi/get_subscribe@main/subscribe/clash.yml",
    "grade": "A",
    "score": 89.9,
    "tested": 15,
-   "alive": 3,
+   "alive": 5,
    "unsupported": 0,
-   "alive_rate": 0.2
+   "alive_rate": 0.3333333333333333
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/free18/v2ray@main/v.txt",
@@ -232,19 +232,19 @@
    "url": "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/v2ray-base64.txt",
    "grade": "B",
    "score": 66.7,
-   "tested": 15,
-   "alive": 0,
-   "unsupported": 0,
-   "alive_rate": 0.0
+   "tested": 11,
+   "alive": 8,
+   "unsupported": 4,
+   "alive_rate": 0.7272727272727273
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/clash.yaml",
    "grade": "B",
    "score": 66.7,
-   "tested": 11,
-   "alive": 5,
-   "unsupported": 4,
-   "alive_rate": 0.45454545454545453
+   "tested": 13,
+   "alive": 10,
+   "unsupported": 2,
+   "alive_rate": 0.7692307692307693
   },
   {
    "url": "https://clashnodefree.com/sub/shadowrocket.txt",
@@ -268,19 +268,19 @@
    "url": "https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/all/configs.txt",
    "grade": "C",
    "score": 61.7,
-   "tested": 14,
+   "tested": 15,
    "alive": 2,
-   "unsupported": 1,
-   "alive_rate": 0.14285714285714285
+   "unsupported": 0,
+   "alive_rate": 0.13333333333333333
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/all/clash.yaml",
    "grade": "C",
    "score": 61.7,
    "tested": 15,
-   "alive": 0,
+   "alive": 2,
    "unsupported": 0,
-   "alive_rate": 0.0
+   "alive_rate": 0.13333333333333333
   },
   {
    "url": "https://cdn.jsdelivr.net/gh/xiaoji235/airport-free/v2ray.txt",
