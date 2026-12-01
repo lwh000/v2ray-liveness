@@ -22,11 +22,21 @@ anytls, ss with plugins, vmess with exotic settings.
 Usage on the box:
   python3 livetest_direct.py calibrate   # shaoyouvip (expect alive) vs sub1 (expect dead), 8 nodes each
   python3 livetest_direct.py sweep       # every unique node across all panel
-                                         # subscriptions, deduped, -> liveness-20261130.json
+                                         # subscriptions, deduped, -> liveness-latest.json
+                                         # + liveness-YYYYMMDD.json (Asia/Shanghai date)
 Needs: ./xray binary (linux/amd64) in the same directory, python3 + pyyaml.
+
+Output files (both written on every save, including partial/error):
+  liveness-latest.json   - overwritten each sweep
+  liveness-YYYYMMDD.json - dated snapshot, date in Asia/Shanghai timezone
+Override with env OUT_JSON / OUT_DATED. status field: "ok" (complete),
+"partial" (internal deadline hit), "error" (0 nodes or sweep exception).
+sweep_id is "$GITHUB_RUN_ID-$GITHUB_SHA[:8]" on CI, "local" otherwise.
 """
 import base64, json, os, re, socket, subprocess, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 XRAY = os.path.join(HERE, "xray")
@@ -35,7 +45,27 @@ BATCH = 200
 TEST_URL = "http://www.gstatic.com/generate_204"
 CURL_TIMEOUT = 8
 QUALITY_JSON = os.path.join(HERE, "quality-screening-20261130.json")
-OUT_JSON = os.path.join(HERE, "liveness-20261130.json")
+# Internal sweep deadline (minutes). At the deadline the batch loop breaks
+# and the sweep exits 0 with status="partial". Override for tests with
+# LIVETEST_DEADLINE_MINUTES (e.g. 0 forces an immediate partial).
+DEADLINE_MINUTES = int(os.environ.get("LIVETEST_DEADLINE_MINUTES", "24"))
+
+def _sweep_tz():
+    """Timezone for the dated output file. Asia/Shanghai by default; honors
+    TZ when set (workflow sets TZ=Asia/Shanghai explicitly)."""
+    tzname = os.environ.get("TZ") or "Asia/Shanghai"
+    try:
+        return ZoneInfo(tzname)
+    except Exception:
+        return ZoneInfo("Asia/Shanghai")
+
+def _sweep_id():
+    """CI run identity for the panel to track which sweep a doc came from."""
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    sha = os.environ.get("GITHUB_SHA")
+    if run_id and sha:
+        return f"{run_id}-{sha[:8]}"
+    return "local"
 
 def fetch(u):
     req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
@@ -297,34 +327,30 @@ def run_sweep():
     then map the verdict back to every subscription containing it. Results
     are written incrementally after each batch, so a killed run still leaves
     a partial file with complete=false.
+
+    Exit code: 0 when the sweep completes (status="ok") or stops early at
+    the internal deadline (status="partial"); 1 when there are 0 unique
+    nodes to test or the sweep raises (status="error" file still written).
     """
-    q = json.load(open(QUALITY_JSON))
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    started_mono = time.monotonic()
+    tz = _sweep_tz()
+    cst = datetime.now(tz)
+    cst_date = cst.strftime("%Y-%m-%d")
+    latest_path = os.environ.get("OUT_JSON") or os.path.join(HERE, "liveness-latest.json")
+    dated_path = os.environ.get("OUT_DATED") or os.path.join(HERE, f"liveness-{cst.strftime('%Y%m%d')}.json")
+    sid = _sweep_id()
     subs = []  # (entry, url, [keys], error)
+    keys = []
     all_nodes = {}
-    for entry in q["ranking"]:
-        url = entry["url"]
-        try:
-            nodes = load_nodes(url)
-        except Exception as e:
-            subs.append((entry, url, [], str(e)[:120]))
-            print(f"{url}: FETCH ERROR {e}")
-            continue
-        keys = []
-        for n in nodes:
-            k = node_key(n)
-            all_nodes.setdefault(k, n)
-            keys.append(k)
-        subs.append((entry, url, keys, None))
-        print(f"{url}: loaded {len(nodes)} nodes ({len(set(keys))} unique in file)")
-    keys = list(all_nodes.keys())
-    print(f"total unique nodes to test: {len(keys)}")
     verdicts = {}
 
-    def save(complete, verbose):
-        out = {"date": time.strftime("%Y-%m-%d"),
+    def save(status, complete, verbose):
+        out = {"date": cst_date,
                "tested_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                "sweep_started_at": started,
+               "sweep_id": sid,
+               "status": status,
                "complete": complete,
                "method": "full sweep: every unique node dialed once (deduped across subs), xray + curl gstatic generate_204, 8s timeout",
                "unique_nodes": len(keys),
@@ -349,20 +375,56 @@ def run_sweep():
                                    "alive_rate": rate})
             if verbose:
                 print(f"{url}: {alive}/{tested} alive (unsupported {unsupported})")
-        with open(OUT_JSON, "w") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        for p in (latest_path, dated_path):
+            with open(p, "w") as f:
+                json.dump(out, f, ensure_ascii=False, indent=1)
         return out
 
-    for j in range(0, len(keys), BATCH):
-        batch_keys = keys[j:j + BATCH]
-        batch_nodes = [all_nodes[k] for k in batch_keys]
-        for r, k in zip(test_batch(batch_nodes), batch_keys):
-            verdicts[k] = r
-        done = min(j + BATCH, len(keys))
-        print(f"progress: {done}/{len(keys)} unique nodes tested", flush=True)
-        save(False, verbose=False)
-    save(True, verbose=True)
-    print("saved", OUT_JSON)
+    try:
+        q = json.load(open(QUALITY_JSON))
+        for entry in q["ranking"]:
+            url = entry["url"]
+            try:
+                nodes = load_nodes(url)
+            except Exception as e:
+                subs.append((entry, url, [], str(e)[:120]))
+                print(f"{url}: FETCH ERROR {e}")
+                continue
+            keys = []
+            for n in nodes:
+                k = node_key(n)
+                all_nodes.setdefault(k, n)
+                keys.append(k)
+            subs.append((entry, url, keys, None))
+            print(f"{url}: loaded {len(nodes)} nodes ({len(set(keys))} unique in file)")
+        keys = list(all_nodes.keys())
+        print(f"total unique nodes to test: {len(keys)}")
+        if not keys:
+            save("error", False, verbose=False)
+            print("no unique nodes to test")
+            return 1
+        for j in range(0, len(keys), BATCH):
+            if time.monotonic() - started_mono >= DEADLINE_MINUTES * 60:
+                print(f"deadline reached ({DEADLINE_MINUTES} min), stopping early")
+                save("partial", False, verbose=True)
+                return 0
+            batch_keys = keys[j:j + BATCH]
+            batch_nodes = [all_nodes[k] for k in batch_keys]
+            for r, k in zip(test_batch(batch_nodes), batch_keys):
+                verdicts[k] = r
+            done = min(j + BATCH, len(keys))
+            print(f"progress: {done}/{len(keys)} unique nodes tested", flush=True)
+            save("partial", False, verbose=False)
+        save("ok", True, verbose=True)
+        print("saved", latest_path, "and", dated_path)
+        return 0
+    except Exception as e:
+        try:
+            save("error", False, verbose=False)
+        except Exception as e2:
+            print(f"could not write error results: {e2}")
+        print(f"sweep failed: {e}")
+        return 1
 
 
 if __name__ == "__main__":
@@ -381,4 +443,4 @@ if __name__ == "__main__":
                 print(f"   {'ALIVE' if r['alive'] else ('SKIP ' if r['alive'] is None else 'DEAD ')} "
                       f"{n['proto']} {n['host']}:{n['port']} {r.get('ms', '')}ms")
     elif mode == "sweep":
-        run_sweep()
+        sys.exit(run_sweep())
