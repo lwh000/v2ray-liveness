@@ -65,7 +65,7 @@ SCHEMA_VERSION = 1
 # Internal sweep deadline (minutes). At the deadline the batch loop breaks
 # and the sweep exits 0 with status="partial". Override for tests with
 # LIVETEST_DEADLINE_MINUTES (e.g. 0 forces an immediate partial).
-DEADLINE_MINUTES = int(os.environ.get("LIVETEST_DEADLINE_MINUTES", "24"))
+DEADLINE_MINUTES = int(os.environ.get("LIVETEST_DEADLINE_MINUTES", "60"))
 
 def _sweep_tz():
     """Timezone for the dated output file. Asia/Shanghai by default; honors
