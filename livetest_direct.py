@@ -49,7 +49,7 @@ appears twice in one file counts once, so the identity below holds exactly):
   rig_error   = keys whose batch failed at the tool level (xray died,
                 fast-fail); NOT counted in tested / alive_rate
 """
-import base64, json, os, re, socket, subprocess, sys, time, urllib.parse, urllib.request
+import base64, json, os, re, socket, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -637,6 +637,7 @@ def _build_cfg(idx_map):
         if ob is None:
             continue
         inbounds.append({"tag": f"in{i}", "port": port, "protocol": "socks",
+                         "listen": "127.0.0.1",
                          "settings": {"auth": "noauth", "udp": False}})
         outbounds.append(ob)
         rules.append({"type": "field", "inboundTag": [f"in{i}"], "outboundTag": f"n{i}"})
@@ -649,7 +650,6 @@ def _test_batch_once(nodes):
     per-node dicts in input order; rig_error means the tool (not the nodes)
     failed: xray died, or the batch fast-failed (median probe <0.5s and
     >80% failed). rig_error results carry alive=None, reason='rig_error'."""
-    cfg_path = os.path.join(HERE, "batch-cfg.json")
     idx_map = []
     unsupported_idx = {}
     for i, n in enumerate(nodes):
@@ -664,124 +664,137 @@ def _test_batch_once(nodes):
     if not idx_map:
         return ([{"node": n, "alive": None, "reason": "unsupported"} for n in nodes],
                 False)
-    bad_idx = set()
-    cfg = _build_cfg(idx_map)
-    with open(cfg_path, "w") as f:
-        json.dump(cfg, f)
-    # 1. Validate the whole-batch config before starting xray. On failure,
-    #    isolate per node with single-outbound -test runs: only the bad
-    #    nodes are marked invalid_config, the rest are tested normally.
-    ok, test_tail = _xray_config_test(cfg_path)
-    if not ok:
-        good = []
-        for (i, port, n) in idx_map:
-            single = {"log": {"loglevel": "warning"},
-                      "inbounds": [{"tag": "in0", "port": BASE_PORT, "protocol": "socks",
-                                    "settings": {"auth": "noauth", "udp": False}}],
-                      "outbounds": [to_outbound(n, "n0")],
-                      "routing": {"rules": [{"type": "field", "inboundTag": ["in0"],
-                                             "outboundTag": "n0"}]}}
-            with open(cfg_path, "w") as f:
-                json.dump(single, f)
-            ok1, _ = _xray_config_test(cfg_path)
-            if ok1:
-                good.append((i, port, n))
-            else:
-                bad_idx.add(i)
-        if not good:
-            # every single node "failed" validation: the tool itself is
-            # broken, not the nodes
-            return ([{"node": n, "alive": None,
-                      "reason": "unsupported" if i in unsupported_idx else "rig_error",
-                      **({"stderr_tail": test_tail} if i not in unsupported_idx else {})}
-                     for i, n in enumerate(nodes)], True)
-        idx_map = good
+    with tempfile.TemporaryDirectory(prefix="xray-cfg-") as tmpdir:
+        cfg_path = os.path.join(tmpdir, "batch-cfg.json")
+        err_path = os.path.join(tmpdir, "xray-stderr.log")
+        bad_idx = set()
         cfg = _build_cfg(idx_map)
         with open(cfg_path, "w") as f:
             json.dump(cfg, f)
-    # 2. Launch xray, stderr to disk (overwritten per batch).
-    err_path = os.path.join(HERE, "xray-stderr.log")
-    err_f = open(err_path, "w")
-    try:
+        # 1. Validate the whole-batch config before starting xray. On failure,
+        #    isolate per node with single-outbound -test runs: only the bad
+        #    nodes are marked invalid_config, the rest are tested normally.
+        ok, test_tail = _xray_config_test(cfg_path)
+        if not ok:
+            good = []
+            for (i, port, n) in idx_map:
+                single = {"log": {"loglevel": "warning"},
+                          "inbounds": [{"tag": "in0", "port": BASE_PORT, "protocol": "socks",
+                                        "listen": "127.0.0.1",
+                                        "settings": {"auth": "noauth", "udp": False}}],
+                          "outbounds": [to_outbound(n, "n0")],
+                          "routing": {"rules": [{"type": "field", "inboundTag": ["in0"],
+                                                 "outboundTag": "n0"}]}}
+                with open(cfg_path, "w") as f:
+                    json.dump(single, f)
+                ok1, _ = _xray_config_test(cfg_path)
+                if ok1:
+                    good.append((i, port, n))
+                else:
+                    bad_idx.add(i)
+            if not good:
+                # every single node "failed" validation: the tool itself is
+                # broken, not the nodes
+                return ([{"node": n, "alive": None,
+                          "reason": "unsupported" if i in unsupported_idx else "rig_error",
+                          **({"stderr_tail": test_tail} if i not in unsupported_idx else {})}
+                         for i, n in enumerate(nodes)], True)
+            idx_map = good
+            cfg = _build_cfg(idx_map)
+            with open(cfg_path, "w") as f:
+                json.dump(cfg, f)
+        # 2. Launch xray, stderr to disk (overwritten per batch).
+        err_f = open(err_path, "w")
         try:
-            proc = subprocess.Popen([XRAY, "run", "-config", cfg_path],
-                                    stdout=subprocess.DEVNULL, stderr=err_f)
-        except Exception as e:
-            return ([{"node": n, "alive": None,
-                      "reason": "unsupported" if i in unsupported_idx else "rig_error",
-                      **({"stderr_tail": str(e)[:500]} if i not in unsupported_idx else {})}
-                     for i, n in enumerate(nodes)], True)
-        results = {}
-        rig = False
-        try:
-            # readiness: probe idx_map[0]'s real port, watch the process
-            ready_port = idx_map[0][1]
-            for _ in range(30):
-                if proc.poll() is not None:
-                    rig = True
-                    break
-                try:
-                    s = socket.create_connection(("127.0.0.1", ready_port), timeout=0.5)
-                    s.close()
-                    break
-                except OSError:
-                    time.sleep(0.1)
-            if proc.poll() is not None:
-                rig = True
-            if not rig:
-                def probe(item):
-                    i, port, n = item
-                    t0 = time.time()
+            try:
+                proc = subprocess.Popen([XRAY, "run", "-config", cfg_path],
+                                        stdout=subprocess.DEVNULL, stderr=err_f)
+            except Exception as e:
+                return ([{"node": n, "alive": None,
+                          "reason": "unsupported" if i in unsupported_idx else "rig_error",
+                          **({"stderr_tail": str(e)[:500]} if i not in unsupported_idx else {})}
+                         for i, n in enumerate(nodes)], True)
+            results = {}
+            rig = False
+            try:
+                # readiness: probe idx_map[0]'s real port, watch the process
+                ready_port = idx_map[0][1]
+                for _ in range(30):
+                    if proc.poll() is not None:
+                        rig = True
+                        break
                     try:
-                        r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
-                                            "--socks5-hostname", f"127.0.0.1:{port}",
-                                            "--max-time", str(CURL_TIMEOUT), TEST_URL],
-                                           capture_output=True, text=True, timeout=CURL_TIMEOUT + 5)
-                        ms = int((time.time() - t0) * 1000)
-                        code = (r.stdout or "").strip()
-                        rc = r.returncode
-                        if rc == 0 and code == "204":
-                            return i, {"node": n, "alive": True, "http": code,
-                                       "ms": ms, "curl_code": 0}
-                        if rc == 0:
-                            return i, {"node": n, "alive": False, "http": code,
-                                       "ms": ms, "curl_code": 0,
-                                       "reason": f"http:{code}"}
-                        return i, {"node": n, "alive": False, "http": code,
-                                   "ms": ms, "curl_code": rc,
-                                   "reason": f"curl:{rc}"}
-                    except Exception as e:
-                        ms = int((time.time() - t0) * 1000)
-                        return i, {"node": n, "alive": False, "ms": ms,
-                                   "curl_code": None, "reason": str(e)[:60]}
-                with ThreadPoolExecutor(max_workers=min(32, len(idx_map))) as ex:
-                    for i, res in ex.map(probe, idx_map):
-                        results[i] = res
+                        s = socket.create_connection(("127.0.0.1", ready_port), timeout=0.5)
+                        s.close()
+                        break
+                    except OSError:
+                        time.sleep(0.1)
                 if proc.poll() is not None:
                     rig = True
                 if not rig:
-                    # fast-fail: a batch that dies in milliseconds is a
-                    # rig failure, not 200 dead nodes
-                    probed = [results[i] for i, _, _ in idx_map if i in results]
-                    if probed:
-                        mss = sorted(r.get("ms", 0) for r in probed)
-                        med = mss[len(mss) // 2]
-                        fails = sum(1 for r in probed if r.get("alive") is not True)
-                        if med < 500 and fails / len(probed) > 0.8:
-                            rig = True
-        finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=3)
-            except Exception:
-                proc.kill()
-        err_f.close()
-        err_f = None
-        if rig:
-            try:
-                stderr_tail = open(err_path).read()[-2000:]
-            except Exception:
-                stderr_tail = test_tail if not ok else ""
+                    def probe(item):
+                        i, port, n = item
+                        t0 = time.time()
+                        try:
+                            r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+                                                "--socks5-hostname", f"127.0.0.1:{port}",
+                                                "--max-time", str(CURL_TIMEOUT), TEST_URL],
+                                               capture_output=True, text=True, timeout=CURL_TIMEOUT + 5)
+                            ms = int((time.time() - t0) * 1000)
+                            code = (r.stdout or "").strip()
+                            rc = r.returncode
+                            if rc == 0 and code == "204":
+                                return i, {"node": n, "alive": True, "http": code,
+                                           "ms": ms, "curl_code": 0}
+                            if rc == 0:
+                                return i, {"node": n, "alive": False, "http": code,
+                                           "ms": ms, "curl_code": 0,
+                                           "reason": f"http:{code}"}
+                            return i, {"node": n, "alive": False, "http": code,
+                                       "ms": ms, "curl_code": rc,
+                                       "reason": f"curl:{rc}"}
+                        except Exception as e:
+                            ms = int((time.time() - t0) * 1000)
+                            return i, {"node": n, "alive": False, "ms": ms,
+                                       "curl_code": None, "reason": str(e)[:60]}
+                    with ThreadPoolExecutor(max_workers=min(32, len(idx_map))) as ex:
+                        for i, res in ex.map(probe, idx_map):
+                            results[i] = res
+                    if proc.poll() is not None:
+                        rig = True
+                    if not rig:
+                        # fast-fail: a batch that dies in milliseconds is a
+                        # rig failure, not 200 dead nodes
+                        probed = [results[i] for i, _, _ in idx_map if i in results]
+                        if probed:
+                            mss = sorted(r.get("ms", 0) for r in probed)
+                            med = mss[len(mss) // 2]
+                            fails = sum(1 for r in probed if r.get("alive") is not True)
+                            if med < 500 and fails / len(probed) > 0.8:
+                                rig = True
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except Exception:
+                    proc.kill()
+            err_f.close()
+            err_f = None
+            if rig:
+                try:
+                    stderr_tail = open(err_path).read()[-2000:]
+                except Exception:
+                    stderr_tail = test_tail if not ok else ""
+                out = []
+                for i, n in enumerate(nodes):
+                    if i in bad_idx:
+                        out.append({"node": n, "alive": None, "reason": "invalid_config"})
+                    elif i in unsupported_idx:
+                        out.append({"node": n, "alive": None, "reason": "unsupported"})
+                    else:
+                        out.append({"node": n, "alive": None, "reason": "rig_error",
+                                    "stderr_tail": stderr_tail})
+                return out, True
             out = []
             for i, n in enumerate(nodes):
                 if i in bad_idx:
@@ -789,24 +802,14 @@ def _test_batch_once(nodes):
                 elif i in unsupported_idx:
                     out.append({"node": n, "alive": None, "reason": "unsupported"})
                 else:
-                    out.append({"node": n, "alive": None, "reason": "rig_error",
-                                "stderr_tail": stderr_tail})
-            return out, True
-        out = []
-        for i, n in enumerate(nodes):
-            if i in bad_idx:
-                out.append({"node": n, "alive": None, "reason": "invalid_config"})
-            elif i in unsupported_idx:
-                out.append({"node": n, "alive": None, "reason": "unsupported"})
-            else:
-                out.append(results.get(i, {"node": n, "alive": None, "reason": "unsupported"}))
-        return out, False
-    finally:
-        if err_f is not None:
-            try:
-                err_f.close()
-            except Exception:
-                pass
+                    out.append(results.get(i, {"node": n, "alive": None, "reason": "unsupported"}))
+            return out, False
+        finally:
+            if err_f is not None:
+                try:
+                    err_f.close()
+                except Exception:
+                    pass
 
 def test_batch(nodes):
     """Test up to BATCH nodes with one xray process. Returns list of dicts
