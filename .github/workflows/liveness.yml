@@ -44,7 +44,7 @@ jobs:
       - name: Publish results
         if: always()
         run: |
-                if [ ! -f liveness-20261130.json ]; then echo "no results file, nothing to publish"; exit 0; fi
+          if [ ! -f liveness-20261130.json ]; then echo "no results file, nothing to publish"; exit 0; fi
           mkdir -p results
           DATE=$(date +%Y%m%d)
           cp liveness-20261130.json "results/liveness-${DATE}.json"
