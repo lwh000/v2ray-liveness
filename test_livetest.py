@@ -1,0 +1,654 @@
+#!/usr/bin/env python3
+"""Tests for livetest_direct.py (Phase 2: P1-8 / P1-9 / P1-7 / P1-10).
+
+Plain `python3 test_livetest.py` -- no pytest, no network, no real dialing.
+The only real xray use is `xray run -test` (read-only config validation)
+against the sandbox binary on throwaway temp configs; it never touches
+~/workspace/xray/config.json or any running process.
+
+Run from this directory:  python3 test_livetest.py
+"""
+import base64
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import livetest_direct as ld
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SANDBOX_XRAY = os.path.expanduser("~/workspace/xray/xray")
+GOAL = os.path.expanduser("~/workspace/goals/v2ray-clash-subscription-page")
+
+PASS, FAIL = [], []
+
+def check(name, cond, detail=""):
+    if cond:
+        PASS.append(name)
+        print(f"PASS {name}")
+    else:
+        FAIL.append(name)
+        print(f"FAIL {name}  {detail}")
+
+def b64u(s):
+    return base64.urlsafe_b64encode(s.encode()).decode().rstrip("=")
+
+def vmess_uri(obj, fragment=None, urlsafe=False, query=None):
+    raw = json.dumps(obj, separators=(",", ":"))
+    b = base64.urlsafe_b64encode(raw.encode()).decode() if urlsafe else \
+        base64.b64encode(raw.encode()).decode()
+    if not urlsafe:
+        b = b.rstrip("=")
+    u = "vmess://" + b
+    if query:
+        u += "?" + query
+    if fragment:
+        u += "#" + fragment
+    return u
+
+VMESS_OBJ = {"v": "2", "ps": "HK-01", "add": "203.0.113.7", "port": "443",
+             "id": "11111111-2222-3333-4444-555555555555", "aid": "0",
+             "net": "ws", "type": "none", "host": "example.com",
+             "path": "/ws", "tls": "tls", "sni": "example.com"}
+
+# ---------------------------------------------------------------- P1-8 ---
+
+def test_ss_three_forms():
+    whole = "ss://" + base64.b64encode(b"aes-256-gcm:pass@1.2.3.4:8388").decode()
+    b64ui = "ss://" + base64.b64encode(b"aes-256-gcm:pass").decode() + "@1.2.3.4:8388"
+    plain = "ss://aes-256-gcm:pass@1.2.3.4:8388"
+    at_pw = "ss://aes-256-gcm:p@ss@1.2.3.4:8388"
+    v6 = "ss://aes-256-gcm:pass@[::1]:8388"
+    v6_b64 = "ss://" + base64.b64encode(b"aes-256-gcm:pass@[::1]:8388").decode()
+    nodes = [ld.parse_ss(x) for x in (whole, b64ui, plain)]
+    check("ss/three-forms-parse", all(nodes),
+          f"nodes={[bool(n) for n in nodes]}")
+    check("ss/three-forms-equal",
+          all(n["host"] == "1.2.3.4" and n["port"] == 8388
+              and n["method"] == "aes-256-gcm" and n["password"] == "pass"
+              for n in nodes if n))
+    n = ld.parse_ss(at_pw)
+    check("ss/password-with-@", n and n["password"] == "p@ss" and n["host"] == "1.2.3.4",
+          f"got={n}")
+    n6 = ld.parse_ss(v6)
+    check("ss/ipv6-plain", n6 and n6["host"] == "::1" and n6["port"] == 8388, f"got={n6}")
+    n6b = ld.parse_ss(v6_b64)
+    check("ss/ipv6-b64", n6b and n6b["host"] == "::1" and n6b["port"] == 8388, f"got={n6b}")
+    frag = ld.parse_ss(plain + "#my-node")
+    check("ss/fragment-stripped", frag and frag["password"] == "pass", f"got={frag}")
+
+def test_vmess_fragment_urlsafe():
+    base = ld.parse_uri(vmess_uri(VMESS_OBJ))
+    frag = ld.parse_uri(vmess_uri(VMESS_OBJ, fragment="HK-01"))
+    safe = ld.parse_uri(vmess_uri(VMESS_OBJ, urlsafe=True))
+    q = ld.parse_uri(vmess_uri(VMESS_OBJ, fragment="HK-01", query="x=1"))
+    check("vmess/plain", base and base["host"] == "203.0.113.7"
+          and base["uuid"] == "11111111-2222-3333-4444-555555555555", f"got={base}")
+    check("vmess/fragment", frag and frag["host"] == "203.0.113.7"
+          and frag["uuid"] == base["uuid"], f"got={frag}")
+    check("vmess/urlsafe-b64", safe and safe["host"] == "203.0.113.7"
+          and safe["uuid"] == base["uuid"], f"got={safe}")
+    check("vmess/fragment+query", q and q["host"] == "203.0.113.7", f"got={q}")
+
+def test_uri_list_comment_first_line():
+    text = ("# profile-title: free nodes\n# update 2026-12-01\n"
+            "vless://11111111-2222-3333-4444-555555555555@203.0.113.7:443"
+            "?encryption=none&security=tls&sni=example.com&type=ws&path=%2Fws#n1\n"
+            "trojan://sekrit@203.0.113.8:443#n2\n")
+    check("try_b64/keeps-commented-list", ld.try_b64(text) == text.strip())
+    nodes, uns, gar = ld._parse_uri_list(text)
+    check("uri-list/comment-lines-skipped", len(nodes) == 2 and uns == 0 and gar == 0,
+          f"nodes={len(nodes)} uns={uns} gar={gar}")
+    blob = base64.b64encode(text.encode()).decode()
+    check("try_b64/decodes-blob", "vless://" in ld.try_b64(blob))
+    nodes2, _, _ = ld._parse_uri_list(ld.try_b64(blob))
+    check("uri-list/b64-blob", len(nodes2) == 2, f"nodes={len(nodes2)}")
+
+def test_txt_suffix_clash():
+    yaml_text = """proxies:
+- name: a
+  type: vless
+  server: 203.0.113.7
+  port: 443
+  uuid: 11111111-2222-3333-4444-555555555555
+  tls: true
+- name: b
+  type: trojan
+  server: 203.0.113.8
+  port: 443
+  password: sekrit
+"""
+    old_fetch = ld.fetch
+    ld.fetch = lambda u: yaml_text
+    try:
+        nodes, uns, gar = ld.load_nodes("https://example.com/some-list.txt")
+    finally:
+        ld.fetch = old_fetch
+    check("load_nodes/txt-suffix-clash", len(nodes) == 2 and uns == 0 and gar == 0,
+          f"nodes={len(nodes)} uns={uns} gar={gar}")
+
+def test_singbox_json():
+    doc = {"outbounds": [
+        {"type": "vless", "tag": "a", "server": "203.0.113.7", "server_port": 443,
+         "uuid": "11111111-2222-3333-4444-555555555555",
+         "tls": {"enabled": True, "server_name": "example.com"}},
+        {"type": "vmess", "tag": "b", "server": "203.0.113.8", "server_port": 443,
+         "uuid": "22222222-2222-3333-4444-555555555555"},
+        {"type": "trojan", "tag": "c", "server": "203.0.113.9", "server_port": 443,
+         "password": "sekrit"},
+        {"type": "shadowsocks", "tag": "d", "server": "203.0.113.10",
+         "server_port": 8388, "method": "aes-256-gcm", "password": "pass"},
+        {"type": "hysteria2", "tag": "e", "server": "203.0.113.11", "server_port": 443,
+         "password": "x"},
+        {"type": "tuic", "tag": "f", "server": "203.0.113.12", "server_port": 443,
+         "uuid": "33333333-2222-3333-4444-555555555555", "password": "x"},
+        {"type": "anytls", "tag": "g", "server": "203.0.113.13", "server_port": 443,
+         "password": "x"},
+        {"type": "direct", "tag": "out"},
+    ]}
+    nodes, uns, gar = ld.parse_singbox(json.dumps(doc))
+    protos = sorted(n["proto"] for n in nodes)
+    check("singbox/testable-4", protos == ["ss", "trojan", "vless", "vmess"],
+          f"protos={protos}")
+    check("singbox/unsupported-3", uns == 3, f"uns={uns}")
+    check("singbox/trojan-default-tls",
+          any(n["proto"] == "trojan" and n["tls"] == "tls" for n in nodes))
+
+def test_clash_http_socks_anytls():
+    yaml_text = """proxies:
+- {name: h, type: http, server: 203.0.113.20, port: 8080, username: u1, password: p1}
+- {name: s, type: socks5, server: 203.0.113.21, port: 1080, username: u2, password: p2}
+- {name: a, type: anytls, server: 203.0.113.22, port: 443, password: x}
+- {name: y, type: hysteria2, server: 203.0.113.23, port: 443, password: x}
+- {name: v, type: vless, server: 203.0.113.24, port: 443, uuid: 11111111-2222-3333-4444-555555555555, tls: true}
+"""
+    nodes, uns, gar = ld.parse_clash(yaml_text)
+    protos = sorted(n["proto"] for n in nodes)
+    check("clash/http-socks5-testable", protos == ["http", "socks5", "vless"],
+          f"protos={protos}")
+    check("clash/anytls-hysteria2-unsupported", uns == 2, f"uns={uns}")
+    check("clash/http-outbound-builds",
+          ld.to_outbound(nodes[protos.index("http")], "t") is not None)
+
+def test_unsupported_uri_counted():
+    nodes, uns, gar = ld._parse_uri_list(
+        "hysteria2://pass@203.0.113.30:443\n"
+        "tuic://11111111-2222-3333-4444-555555555555:pass@203.0.113.31:443\n"
+        "anytls://pass@203.0.113.32:443\n"
+        "ssr://abc\n"
+        "vless://11111111-2222-3333-4444-555555555555@203.0.113.33:443\n")
+    check("uri/unsupported-counted", len(nodes) == 1 and uns == 4 and gar == 0,
+          f"nodes={len(nodes)} uns={uns} gar={gar}")
+    check("uri/garbage-counted",
+          ld._parse_uri_list("not a uri at all\n")[2] == 1)
+
+# ---------------------------------------------------------------- P1-9 ---
+
+def test_trojan_default_tls():
+    yaml_text = """proxies:
+- {name: t, type: trojan, server: 203.0.113.40, port: 443, password: sekrit}
+- {name: v, type: vless, server: 203.0.113.41, port: 443, uuid: 11111111-2222-3333-4444-555555555555}
+"""
+    nodes, _, _ = ld.parse_clash(yaml_text)
+    tj = [n for n in nodes if n["proto"] == "trojan"][0]
+    vl = [n for n in nodes if n["proto"] == "vless"][0]
+    check("trojan/clash-no-tls-field->tls",
+          ld.stream_settings(tj)["security"] == "tls", f"tls={tj['tls']}")
+    check("vless/clash-no-tls-field-stays-none",
+          ld.stream_settings(vl)["security"] == "none", f"tls={vl['tls']}")
+    tj_uri = ld.parse_uri("trojan://sekrit@203.0.113.40:443#t")
+    check("trojan/uri-no-security->tls",
+          tj_uri and ld.stream_settings(tj_uri)["security"] == "tls",
+          f"got={tj_uri}")
+    vl_uri = ld.parse_uri(
+        "vless://11111111-2222-3333-4444-555555555555@203.0.113.41:443#v")
+    check("vless/uri-no-security-stays-none",
+          vl_uri and ld.stream_settings(vl_uri)["security"] == "none")
+
+def test_allow_insecure_fingerprint_alpn():
+    yaml_text = """proxies:
+- name: t
+  type: trojan
+  server: 203.0.113.40
+  port: 443
+  password: sekrit
+  skip-cert-verify: true
+  client-fingerprint: chrome
+  alpn: [h2, http/1.1]
+"""
+    nodes, _, _ = ld.parse_clash(yaml_text)
+    ss = ld.stream_settings(nodes[0])["tlsSettings"]
+    check("tls/skip-cert-verify->allowInsecure", ss.get("allowInsecure") is True,
+          f"tlsSettings={ss}")
+    check("tls/client-fingerprint", ss.get("fingerprint") == "chrome", f"tlsSettings={ss}")
+    check("tls/alpn", ss.get("alpn") == ["h2", "http/1.1"], f"tlsSettings={ss}")
+    uri = ld.parse_uri("trojan://sekrit@203.0.113.40:443"
+                       "?security=tls&allowInsecure=1&fp=firefox&alpn=h2#t")
+    ss2 = ld.stream_settings(uri)["tlsSettings"]
+    check("tls/uri-allowInsecure-fp-alpn",
+          ss2.get("allowInsecure") is True and ss2.get("fingerprint") == "firefox"
+          and ss2.get("alpn") == ["h2"], f"tlsSettings={ss2}")
+
+def test_ss_plugin_unsupported():
+    yaml_text = """proxies:
+- {name: p, type: ss, server: 203.0.113.50, port: 8388, cipher: aes-256-gcm,
+   password: pass, plugin: v2ray-plugin, plugin-opts: {mode: websocket}}
+- {name: q, type: ss, server: 203.0.113.51, port: 8388, cipher: aes-256-gcm,
+   password: pass}
+"""
+    nodes, uns, _ = ld.parse_clash(yaml_text)
+    check("ss/clash-plugin->unsupported", len(nodes) == 1 and uns == 1,
+          f"nodes={len(nodes)} uns={uns}")
+    plugin_uri = ("ss://" + base64.b64encode(b"aes-256-gcm:pass").decode()
+                  + "@203.0.113.50:8388/?plugin=v2ray-plugin%3Btls%3Bhost%3Dexample.com")
+    n = ld.parse_uri(plugin_uri)
+    check("ss/uri-plugin-parsed-with-plugin-flag", n and n.get("plugin") != "",
+          f"got={n}")
+    check("ss/uri-plugin-never-dialled-as-plain-ss",
+          n is not None and ld.to_outbound(n, "t") is None)
+    nodes2, uns2, _ = ld._parse_uri_list(plugin_uri + "\n")
+    check("ss/uri-plugin-counted-unsupported", nodes2 == [] and uns2 == 1,
+          f"nodes={len(nodes2)} uns={uns2}")
+
+# --------------------------------------------------------------- P1-10 ---
+
+def _old_key(n):
+    k = {kk: vv for kk, vv in n.items() if kk != "name"}
+    return json.dumps(k, sort_keys=True, ensure_ascii=False)
+
+def test_same_node_same_key_uri_yaml():
+    uuid = "11111111-2222-3333-4444-555555555555"
+    uri = ld.parse_uri(
+        f"vless://{uuid}@203.0.113.60:443?encryption=none&security=tls"
+        f"&sni=example.com&type=ws&path=%2Fws&flow=xtls-rprx-vision#n1")
+    yaml_text = f"""proxies:
+- name: n1
+  type: vless
+  server: 203.0.113.60
+  port: 443
+  uuid: {uuid}
+  tls: true
+  servername: example.com
+  network: ws
+  ws-opts: {{path: /ws}}
+  flow: xtls-rprx-vision
+"""
+    nodes, _, _ = ld.parse_clash(yaml_text)
+    y = nodes[0]
+    check("key/uri-yaml-equal", ld.node_key(uri) == ld.node_key(y),
+          f"uri={ld.node_key(uri)} yaml={ld.node_key(y)}")
+    # field-set unification is what makes the keys agree: both parsers
+    # emit exactly the same canonical fields (the old code's differing
+    # field sets -- cipher/method/uuid:None -- are what diverged keys)
+    check("key/field-sets-identical", set(uri.keys()) == set(y.keys())
+          and set(uri.keys()) == set(ld._NODE_FIELDS))
+    a = ld.parse_uri(f"vless://{uuid}@EXAMPLE.COM:443#x")
+    b = ld.parse_uri(f"vless://{uuid}@example.com:443#y")
+    check("key/host-case-insensitive", ld.node_key(a) == ld.node_key(b),
+          f"a={ld.node_key(a)} b={ld.node_key(b)}")
+
+def test_dedup_reduction_synthetic_and_quality_json():
+    n_nodes = 500
+    uuids = [f"00000000-0000-0000-0000-{i:012d}" for i in range(n_nodes)]
+    hosts = [f"10.0.{i // 256}.{i % 256}" for i in range(n_nodes)]
+    ports = [10000 + i for i in range(n_nodes)]
+    uri_lines = [f"vless://{u}@{h}:{p}?encryption=none#n{i}"
+                 for i, (u, h, p) in enumerate(zip(uuids, hosts, ports))]
+    clash = "proxies:\n" + "".join(
+        f"- {{name: n{i}, type: vless, server: {h}, port: {p}, uuid: {u}}}\n"
+        for i, (u, h, p) in enumerate(zip(uuids, hosts, ports)))
+    singbox = {"outbounds": [
+        {"type": "vless", "tag": f"n{i}", "server": h, "server_port": p, "uuid": u}
+        for i, (u, h, p) in enumerate(zip(uuids, hosts, ports))]}
+    old_fetch = ld.fetch
+    texts = {"https://x/configs.txt": "\n".join(uri_lines),
+             "https://x/clash.yaml": clash,
+             "https://x/singbox.json": json.dumps(singbox)}
+    ld.fetch = lambda u: texts[u]
+    try:
+        per_file, all_keys = [], set()
+        for u in texts:
+            nodes, uns, gar = ld.load_nodes(u)
+            per_file.append(len(nodes))
+            all_keys |= {ld.node_key(x) for x in nodes}
+    finally:
+        ld.fetch = old_fetch
+    check("dedup/synthetic-3-formats-each-500", per_file == [500, 500, 500],
+          f"per_file={per_file}")
+    check("dedup/synthetic-union-is-500-not-1500", len(all_keys) == 500,
+          f"union={len(all_keys)}")
+    # scale anchor from the real quality JSON (no network: local file only)
+    q = json.load(open(os.path.join(HERE, "quality-screening-20261130.json")))
+    by_url = {e["url"]: e for e in q["ranking"]}
+    au = [e for e in q["ranking"] if "Au1rxx" in e["url"]]
+    rad = [e for e in q["ranking"] if "0xRadikal" in e["url"]]
+    check("dedup/quality-json-au1rxx-3-formats-same-set",
+          sorted(e["unique_nodes"] for e in au) == [563, 563, 565]
+          and sorted(e["raw"] for e in au) == [1751, 1751, 1754],
+          f"au={[(e['unique_nodes'], e['raw']) for e in au]}")
+    check("dedup/quality-json-0xradikal-2-formats-same-set",
+          sorted(e["unique_nodes"] for e in rad) == [8131, 8134],
+          f"rad={[(e['unique_nodes'], e['raw']) for e in rad]}")
+    check("dedup/quality-json-implied-saving",
+          sum(e["unique_nodes"] for e in au) - 565 == 1126
+          and sum(e["unique_nodes"] for e in rad) - 8134 == 8131)
+
+def test_dedup_real_residential_files():
+    txt = open(os.path.join(GOAL, "hidden_files/residential-nodes-20261130.txt")).read()
+    yam = open(os.path.join(GOAL, "hidden_files/residential-nodes-20261130.yaml")).read()
+    t_nodes, _, _ = ld._parse_uri_list(txt)
+    y_nodes, _, _ = ld.parse_clash(yam)
+    new_t = {ld.node_key(n) for n in t_nodes}
+    new_y = {ld.node_key(n) for n in y_nodes}
+    old_t = {_old_key(n) for n in t_nodes}
+    old_y = {_old_key(n) for n in y_nodes}
+    check("dedup/residential-real-files-new-key-overlap",
+          len(new_t & new_y) > 0,
+          f"txt={len(new_t)} yaml={len(new_y)} overlap={len(new_t & new_y)}")
+    # the old whole-dict key misses most shared nodes (ss cipher field
+    # differs between URI and YAML parses), the canonical key finds them
+    check("dedup/residential-new-key-finds-more-than-old-key",
+          len(new_t & new_y) > len(old_t & old_y),
+          f"old overlap={len(old_t & old_y)} new overlap={len(new_t & new_y)}")
+
+# ---------------------------------------------------------------- P1-7 ---
+
+class _FakeResult:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+class _FakeProc:
+    def __init__(self, poll_ret=None):
+        self._poll = poll_ret
+    def poll(self):
+        return self._poll
+    def terminate(self):
+        pass
+    def wait(self, timeout=None):
+        return 0
+    def kill(self):
+        pass
+
+class _FakeSocket:
+    def close(self):
+        pass
+
+class _Patches:
+    """Minimal monkeypatching (no pytest/unittest.mock dependency)."""
+    def __init__(self):
+        self.saved = []
+    def set(self, obj, name, value):
+        self.saved.append((obj, name, getattr(obj, name)))
+        setattr(obj, name, value)
+    def restore(self):
+        for obj, name, value in reversed(self.saved):
+            setattr(obj, name, value)
+        self.saved = []
+
+def _cfg_addresses(cfg_path):
+    doc = json.load(open(cfg_path))
+    addrs = []
+    for ob in doc.get("outbounds", []):
+        st = ob.get("settings", {})
+        for v in st.get("vnext", []) + st.get("servers", []):
+            addrs.append(v.get("address"))
+    return addrs
+
+def _make_run_mock(bad_host="bad.invalid", curl_by_port=None, poll_ret=None):
+    """subprocess.run mock: xray -test by config content, curl by port."""
+    def fake_run(args, **kw):
+        if args and str(args[0]).endswith("xray") and "-test" in args:
+            cfg_path = args[args.index("-config") + 1]
+            addrs = _cfg_addresses(cfg_path)
+            if len(addrs) > 1 or bad_host in addrs:
+                return _FakeResult(1, "", "config validation failed")
+            return _FakeResult(0, "", "")
+        if args and args[0] == "curl":
+            port = None
+            for a in args:
+                if a.startswith("127.0.0.1:"):
+                    port = int(a.split(":")[1])
+            if curl_by_port is not None and port in curl_by_port:
+                rc, out = curl_by_port[port]
+                return _FakeResult(rc, out, "")
+            return _FakeResult(0, "204", "")
+        raise AssertionError(f"unexpected subprocess.run call: {args}")
+    def fake_popen(args, **kw):
+        return _FakeProc(poll_ret)
+    return fake_run, fake_popen
+
+def test_bad_outbound_isolated():
+    nodes = [
+        ld.parse_uri("vless://11111111-2222-3333-4444-555555555555@10.0.0.1:443#good1"),
+        ld.parse_uri("vless://22222222-2222-3333-4444-555555555555@bad.invalid:443#bad"),
+        ld.parse_uri("trojan://sekrit@10.0.0.2:443#good2"),
+    ]
+    assert all(nodes)
+    p = _Patches()
+    fake_run, fake_popen = _make_run_mock()
+    try:
+        p.set(subprocess, "run", fake_run)
+        p.set(subprocess, "Popen", fake_popen)
+        p.set(socket, "create_connection", lambda *a, **k: _FakeSocket())
+        res = ld.test_batch(nodes)
+    finally:
+        p.restore()
+    by_host = {r["node"]["host"]: r for r in res}
+    check("rig/bad-node-isolated-invalid_config",
+          by_host["bad.invalid"]["alive"] is None
+          and by_host["bad.invalid"]["reason"] == "invalid_config",
+          f"got={by_host['bad.invalid']}")
+    check("rig/good-nodes-still-tested",
+          by_host["10.0.0.1"]["alive"] is True
+          and by_host["10.0.0.2"]["alive"] is True,
+          f"got={by_host}")
+
+def test_xray_early_exit_is_rig_error():
+    nodes = [ld.parse_uri(f"vless://11111111-2222-3333-4444-555555555555@10.0.0.{i}:443#n{i}")
+             for i in (1, 2, 3)]
+    p = _Patches()
+    fake_run, fake_popen = _make_run_mock(poll_ret=1)
+    try:
+        p.set(subprocess, "run", fake_run)
+        p.set(subprocess, "Popen", fake_popen)
+        p.set(socket, "create_connection", lambda *a, **k: _FakeSocket())
+        res = ld.test_batch(nodes)
+    finally:
+        p.restore()
+    check("rig/early-exit-all-rig_error",
+          all(r["alive"] is None and r["reason"] == "rig_error" for r in res),
+          f"got={[(r['alive'], r.get('reason')) for r in res]}")
+    check("rig/early-exit-none-counted-dead",
+          all(r["alive"] is not False for r in res))
+
+def test_curl_code_recorded_and_fast_fail():
+    nodes = [ld.parse_uri(f"vless://11111111-2222-3333-4444-555555555555@10.0.0.{i}:443#n{i}")
+             for i in range(1, 6)]
+    ports = {ld.BASE_PORT + i: (0, "204") if i == 0 else (7, "")
+             for i in range(5)}
+    p = _Patches()
+    fake_run, fake_popen = _make_run_mock(curl_by_port=ports)
+    try:
+        p.set(subprocess, "run", fake_run)
+        p.set(subprocess, "Popen", fake_popen)
+        p.set(socket, "create_connection", lambda *a, **k: _FakeSocket())
+        res = ld.test_batch(nodes)
+    finally:
+        p.restore()
+    alive = [r for r in res if r["alive"] is True]
+    dead = [r for r in res if r["alive"] is False]
+    check("curl/alive-has-code-0", len(alive) == 1 and alive[0].get("curl_code") == 0
+          and alive[0].get("http") == "204", f"got={alive}")
+    check("curl/dead-has-code-7", len(dead) == 4
+          and all(r.get("curl_code") == 7 and r.get("reason") == "curl:7" for r in dead),
+          f"got={[(r.get('curl_code'), r.get('reason')) for r in dead]}")
+    # all-fast-fail -> rig_error, not dead
+    ports_all_dead = {ld.BASE_PORT + i: (7, "") for i in range(5)}
+    p = _Patches()
+    fake_run, fake_popen = _make_run_mock(curl_by_port=ports_all_dead)
+    try:
+        p.set(subprocess, "run", fake_run)
+        p.set(subprocess, "Popen", fake_popen)
+        p.set(socket, "create_connection", lambda *a, **k: _FakeSocket())
+        res2 = ld.test_batch(nodes)
+    finally:
+        p.restore()
+    check("rig/fast-fail-all-rig_error",
+          all(r["alive"] is None and r["reason"] == "rig_error" for r in res2),
+          f"got={[(r['alive'], r.get('reason')) for r in res2]}")
+
+def test_xray_test_real_binary():
+    if not os.path.exists(SANDBOX_XRAY):
+        print("SKIP xray-test-real-binary (no sandbox binary)")
+        return
+    cfg_json = os.path.expanduser("~/workspace/xray/config.json")
+    mtime_before = os.path.getmtime(cfg_json) if os.path.exists(cfg_json) else None
+    old_xray = ld.XRAY
+    ld.XRAY = SANDBOX_XRAY
+    try:
+        good_node = ld.parse_uri(
+            "vless://11111111-2222-3333-4444-555555555555@127.0.0.1:1#t")
+        good_cfg = ld._build_cfg([(0, ld.BASE_PORT, good_node)])
+        bad_cfg = json.loads(json.dumps(good_cfg))
+        bad_cfg["outbounds"] = [{"tag": "n0", "protocol": "bogus-proto",
+                                 "settings": {}}]
+        with tempfile.TemporaryDirectory() as d:
+            gp, bp = os.path.join(d, "good.json"), os.path.join(d, "bad.json")
+            json.dump(good_cfg, open(gp, "w"))
+            json.dump(bad_cfg, open(bp, "w"))
+            ok_good, _ = ld._xray_config_test(gp)
+            ok_bad, tail_bad = ld._xray_config_test(bp)
+        check("xray-test/real-binary-good-config-passes", ok_good is True)
+        check("xray-test/real-binary-bad-config-fails",
+              ok_bad is False and bool(tail_bad), f"tail={tail_bad[:120]}")
+    finally:
+        ld.XRAY = old_xray
+    mtime_after = os.path.getmtime(cfg_json) if os.path.exists(cfg_json) else None
+    check("xray-test/running-config-untouched", mtime_before == mtime_after)
+
+# ------------------------------------------------- save() accounting ---
+
+def _run_sweep_with_mocks(tmp, deadline_minutes):
+    q = {"ranking": [
+        {"url": "https://x/a.txt", "grade": "A", "score": 90},
+        {"url": "https://x/b.yaml", "grade": "B", "score": 70},
+    ]}
+    qpath = os.path.join(tmp, "q.json")
+    json.dump(q, open(qpath, "w"))
+    texts = {
+        "https://x/a.txt": (
+            "vless://11111111-2222-3333-4444-555555555555@10.0.0.1:443#n1\n"
+            "vless://11111111-2222-3333-4444-555555555555@10.0.0.1:443#n1-dup\n"
+            "vless://22222222-2222-3333-4444-555555555555@10.0.0.2:443#n2\n"
+            "hysteria2://pass@10.0.0.3:443\n"
+            "garbage line here\n"),
+        "https://x/b.yaml": (
+            "proxies:\n"
+            "- {name: t, type: trojan, server: 10.0.0.4, port: 443, password: sekrit}\n"
+            "- {name: h, type: http, server: 10.0.0.5, port: 8080}\n"
+            "- {name: a, type: anytls, server: 10.0.0.6, port: 443, password: x}\n"),
+    }
+    old_q, old_fetch, old_tb, old_dl = (ld.QUALITY_JSON, ld.fetch,
+                                        ld.test_batch, ld.DEADLINE_MINUTES)
+    ld.QUALITY_JSON, ld.DEADLINE_MINUTES = qpath, deadline_minutes
+    ld.fetch = lambda u: texts[u]
+    ld.test_batch = lambda nodes: [{"node": n, "alive": True, "ms": 100,
+                                    "curl_code": 0} for n in nodes]
+    os.environ["OUT_JSON"] = os.path.join(tmp, "latest.json")
+    os.environ["OUT_DATED"] = os.path.join(tmp, "dated.json")
+    try:
+        rc = ld.run_sweep()
+        doc = json.load(open(os.path.join(tmp, "latest.json")))
+    finally:
+        ld.QUALITY_JSON, ld.fetch, ld.test_batch, ld.DEADLINE_MINUTES = \
+            old_q, old_fetch, old_tb, old_dl
+        os.environ.pop("OUT_JSON", None)
+        os.environ.pop("OUT_DATED", None)
+    return rc, doc
+
+def test_save_accounting_complete():
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, doc = _run_sweep_with_mocks(tmp, 24)
+    check("save/schema_version-1", doc.get("schema_version") == 1,
+          f"got={doc.get('schema_version')}")
+    check("save/status-ok-complete", doc.get("status") == "ok"
+          and doc.get("complete") is True and rc == 0,
+          f"status={doc.get('status')} rc={rc}")
+    by_url = {r["url"]: r for r in doc["results"]}
+    a, b = by_url["https://x/a.txt"], by_url["https://x/b.yaml"]
+    check("save/sub-a-fields",
+          a["parsed"] == 4 and a["unique"] == 2 and a["tested"] == 2
+          and a["alive"] == 2 and a["unsupported"] == 1 and a["garbage"] == 1
+          and a["skipped"] == 0 and a["rig_error"] == 0,
+          f"got={a}")
+    check("save/sub-b-fields",
+          b["parsed"] == 3 and b["unique"] == 2 and b["tested"] == 2
+          and b["alive"] == 2 and b["unsupported"] == 1 and b["garbage"] == 0
+          and b["skipped"] == 0 and b["rig_error"] == 0,
+          f"got={b}")
+    for url, r in by_url.items():
+        ident = (r["unique"] + r["unsupported"] + r["garbage"] + r["skipped"])
+        check(f"save/identity-{url.split('/')[-1]}", r["parsed"] == ident,
+              f"parsed={r['parsed']} sum={ident} {r}")
+
+def test_save_accounting_partial():
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, doc = _run_sweep_with_mocks(tmp, 0)
+    check("save/partial-status", doc.get("status") == "partial"
+          and doc.get("complete") is False and rc == 0,
+          f"status={doc.get('status')} rc={rc}")
+    by_url = {r["url"]: r for r in doc["results"]}
+    a = by_url["https://x/a.txt"]
+    check("save/partial-sub-a-skipped",
+          a["unique"] == 0 and a["skipped"] == 2 and a["tested"] == 0
+          and a["unsupported"] == 1 and a["garbage"] == 1 and a["parsed"] == 4,
+          f"got={a}")
+    check("save/partial-identity",
+          a["parsed"] == a["unique"] + a["unsupported"] + a["garbage"] + a["skipped"])
+
+# ------------------------------------------------------------- constants ---
+
+def test_constants_and_docstring():
+    check("const/curl-timeout-8", ld.CURL_TIMEOUT == 8, f"got={ld.CURL_TIMEOUT}")
+    check("const/deadline-24", ld.DEADLINE_MINUTES == 24,
+          f"got={ld.DEADLINE_MINUTES}")
+    check("const/batch-200", ld.BATCH == 200, f"got={ld.BATCH}")
+    check("doc/up-to-200-nodes", "up to 200 nodes" in ld.__doc__
+          and "up to 20 nodes" not in ld.__doc__)
+    check("const/schema-version-1", ld.SCHEMA_VERSION == 1)
+
+def main():
+    for fn in [test_ss_three_forms, test_vmess_fragment_urlsafe,
+               test_uri_list_comment_first_line, test_txt_suffix_clash,
+               test_singbox_json, test_clash_http_socks_anytls,
+               test_unsupported_uri_counted, test_trojan_default_tls,
+               test_allow_insecure_fingerprint_alpn, test_ss_plugin_unsupported,
+               test_same_node_same_key_uri_yaml,
+               test_dedup_reduction_synthetic_and_quality_json,
+               test_dedup_real_residential_files, test_bad_outbound_isolated,
+               test_xray_early_exit_is_rig_error,
+               test_curl_code_recorded_and_fast_fail,
+               test_xray_test_real_binary, test_save_accounting_complete,
+               test_save_accounting_partial, test_constants_and_docstring]:
+        try:
+            fn()
+        except Exception as e:
+            import traceback
+            FAIL.append(fn.__name__)
+            print(f"FAIL {fn.__name__} raised {e!r}")
+            traceback.print_exc()
+    # tidy runtime artefacts the mocked batches wrote next to the script
+    for f in ("batch-cfg.json", "xray-stderr.log"):
+        p = os.path.join(HERE, f)
+        if os.path.exists(p):
+            os.remove(p)
+    print(f"\n{len(PASS)} passed, {len(FAIL)} failed"
+          + (f": {FAIL}" if FAIL else ""))
+    return 1 if FAIL else 0
+
+if __name__ == "__main__":
+    sys.exit(main())
