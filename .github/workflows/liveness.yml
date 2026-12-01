@@ -1,0 +1,54 @@
+name: liveness
+
+# Daily liveness sweep of public V2Ray/Clash subscription links.
+# The runner dials each sampled node directly (xray as a local test client
+# with localhost-only SOCKS inbounds) and records alive rates. No proxy
+# service is published. Results are committed back to results/.
+on:
+  push:
+    paths:
+      - '.github/workflows/liveness.yml'
+      - 'livetest_direct.py'
+      - 'quality-screening-20261130.json'
+  workflow_dispatch:
+  schedule:
+    - cron: '30 17 * * *'  # 01:30 CST daily
+
+permissions:
+  contents: write
+
+concurrency:
+  group: liveness
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xray
+        run: |
+          curl -sL --max-time 120 https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-linux-64.zip -o /tmp/xray.zip
+          unzip -o -q /tmp/xray.zip xray -d .
+          chmod +x xray
+          ./xray version
+
+      - name: Install deps
+        run: pip install --quiet pyyaml
+
+      - name: Sweep
+        run: python3 livetest_direct.py sweep
+
+      - name: Publish results
+        run: |
+          mkdir -p results
+          DATE=$(date +%Y%m%d)
+          cp liveness-20261130.json "results/liveness-${DATE}.json"
+          cp liveness-20261130.json results/liveness-latest.json
+          git config user.name "liveness-bot"
+          git config user.email "liveness-bot@users.noreply.github.com"
+          git add results/
+          git diff --cached --quiet && echo "no changes" || git commit -m "liveness ${DATE} [skip ci]"
+          git push
