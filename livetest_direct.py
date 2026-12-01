@@ -10,14 +10,15 @@ Why it must run on the box:
   443 because they are real websites, e.g. sub1's webex/cisco CDN hosts).
 - Sandbox DNS is fake (198.18.133.x for everything). The box has real DNS.
 
-Method: one xray process per batch of up to 20 nodes. Each node gets its own
+Method: one xray process per batch of up to 200 nodes. Each node gets its own
 SOCKS inbound (ports 12000+) routed to its own outbound (direct dial, no
 proxy). curl http://www.gstatic.com/generate_204 through each port in
 parallel; HTTP 204 within 8s = alive (same signal as Clash/Karing url-test).
 
-Supported: vless / vmess / trojan / ss (tcp, ws, tls, reality, vision flow).
+Supported: vless / vmess / trojan / ss / http / socks5
+(tcp, ws, tls, reality, vision flow).
 Skipped (counted as unsupported, not dead): grpc, hysteria/hysteria2, tuic,
-anytls, ss with plugins, vmess with exotic settings.
+anytls, wireguard, ssr, ss with plugins, vmess with exotic settings.
 
 Usage on the box:
   python3 livetest_direct.py calibrate   # shaoyouvip (expect alive) vs sub1 (expect dead), 8 nodes each
@@ -32,6 +33,21 @@ Output files (both written on every save, including partial/error):
 Override with env OUT_JSON / OUT_DATED. status field: "ok" (complete),
 "partial" (internal deadline hit), "error" (0 nodes or sweep exception).
 sweep_id is "$GITHUB_RUN_ID-$GITHUB_SHA[:8]" on CI, "local" otherwise.
+
+Per-subscription accounting (all counts are distinct entries; a node that
+appears twice in one file counts once, so the identity below holds exactly):
+  parsed      = distinct testable keys + unsupported + garbage
+              (== unique + unsupported + garbage + skipped)
+  unique      = distinct testable keys that were actually dialed
+                (verdict alive True/False, or rig_error)
+  tested      = keys with a dial verdict (alive True/False)
+  alive       = keys with alive True
+  unsupported = parse-layer unsupported entries + to_outbound rejections
+                + invalid_config nodes
+  garbage     = entries no parser could make sense of
+  skipped     = distinct testable keys with no verdict yet (partial only)
+  rig_error   = keys whose batch failed at the tool level (xray died,
+                fast-fail); NOT counted in tested / alive_rate
 """
 import base64, json, os, re, socket, subprocess, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +61,7 @@ BATCH = 200
 TEST_URL = "http://www.gstatic.com/generate_204"
 CURL_TIMEOUT = 8
 QUALITY_JSON = os.path.join(HERE, "quality-screening-20261130.json")
+SCHEMA_VERSION = 1
 # Internal sweep deadline (minutes). At the deadline the batch loop breaks
 # and the sweep exits 0 with status="partial". Override for tests with
 # LIVETEST_DEADLINE_MINUTES (e.g. 0 forces an immediate partial).
@@ -72,44 +89,167 @@ def fetch(u):
     with urllib.request.urlopen(req, timeout=20) as r:
         return r.read().decode("utf-8", errors="ignore")
 
-def try_b64(t):
-    t = t.strip()
-    if "://" in (t.splitlines() or [""])[0]:
-        return t
-    s = re.sub(r"\s+", "", t)
-    s += "=" * (-len(s) % 4)
-    try:
-        return base64.b64decode(s).decode("utf-8", errors="ignore")
-    except Exception:
-        return t
+# ---------------------------------------------------------------------------
+# base64 helpers
+# ---------------------------------------------------------------------------
 
-def _b64d(s):
-    s = s.strip()
+def decode_b64url(s):
+    """URL-safe base64 -> str: translates -_ to +/, repairs padding."""
+    if isinstance(s, bytes):
+        s = s.decode("utf-8", errors="ignore")
+    s = re.sub(r"\s+", "", s.strip())
+    s = s.replace("-", "+").replace("_", "/")
     s += "=" * (-len(s) % 4)
     return base64.b64decode(s).decode("utf-8", errors="ignore")
 
+def _b64d(s):
+    return decode_b64url(s)
+
+def _b64d_strict(s):
+    """decode_b64url, but rejects input that is not valid base64 at all
+    (used to tell base64-userinfo ss apart from plaintext userinfo)."""
+    if isinstance(s, bytes):
+        s = s.decode("utf-8", errors="ignore")
+    s = re.sub(r"\s+", "", s.strip())
+    s = s.replace("-", "+").replace("_", "/")
+    s += "=" * (-len(s) % 4)
+    return base64.b64decode(s, validate=True).decode("utf-8", errors="ignore")
+
+def try_b64(t):
+    """If the text is a base64 blob of a URI list, return the decoded text.
+    Decides by counting lines that contain '://' in the original vs the
+    decoded candidate and keeping the better one (a comment first line no
+    longer tricks it into decoding a plain list)."""
+    def _uri_lines(s):
+        return sum(1 for ln in s.splitlines() if "://" in ln)
+    orig = t.strip()
+    if not orig:
+        return t
+    s = re.sub(r"\s+", "", orig)
+    s += "=" * (-len(s) % 4)
+    try:
+        dec = base64.b64decode(s).decode("utf-8", errors="ignore")
+    except Exception:
+        return orig
+    return dec if _uri_lines(dec) > _uri_lines(orig) else orig
+
+# ---------------------------------------------------------------------------
+# canonical node shape
+# ---------------------------------------------------------------------------
+
+_NODE_FIELDS = ("proto", "host", "port", "uuid", "password", "method", "cipher",
+                "net", "tls", "sni", "path", "host_hdr", "pbk", "sid", "flow",
+                "name", "allow_insecure", "plugin", "fingerprint", "alpn")
+
+def _blank_node(proto=""):
+    n = {f: "" for f in _NODE_FIELDS}
+    n["port"] = 0
+    n["allow_insecure"] = False
+    n["proto"] = proto
+    return n
+
+def _normalize(n):
+    """Force the full canonical field set (missing -> ""), lowercase /
+    strip the host, coerce port / tls / allow_insecure. Keys starting
+    with '_' (e.g. '_unsupported') are dropped."""
+    b = _blank_node()
+    for k, v in (n or {}).items():
+        if k.startswith("_") or k not in b:
+            continue
+        b[k] = v
+    b["host"] = str(b.get("host") or "").strip().lower().strip("[]")
+    try:
+        b["port"] = int(b.get("port") or 0)
+    except (TypeError, ValueError):
+        b["port"] = 0
+    b["net"] = str(b.get("net") or "tcp").lower()
+    tls = b.get("tls")
+    if isinstance(tls, bool):
+        b["tls"] = "tls" if tls else ""
+    else:
+        b["tls"] = str(tls or "").lower()
+    b["allow_insecure"] = bool(b.get("allow_insecure"))
+    alpn = b.get("alpn")
+    if isinstance(alpn, (list, tuple)):
+        b["alpn"] = ",".join(str(a) for a in alpn if str(a).strip())
+    elif alpn is None:
+        b["alpn"] = ""
+    else:
+        b["alpn"] = str(alpn)
+    for f in _NODE_FIELDS:
+        if f in ("port", "allow_insecure"):
+            continue
+        if b.get(f) is None:
+            b[f] = ""
+        elif not isinstance(b[f], str):
+            b[f] = str(b[f])
+    return b
+
+def _split_hostport(hp):
+    """'host:port' or '[::1]:port' -> (host, port); (None, None) if bad."""
+    hp = (hp or "").strip().rstrip("/")
+    if not hp:
+        return None, None
+    m = re.match(r"^\[(.+)\]:(\d+)$", hp)
+    if m:
+        return m.group(1), int(m.group(2))
+    if ":" not in hp:
+        return None, None
+    host, port = hp.rsplit(":", 1)
+    try:
+        return host, int(port)
+    except ValueError:
+        return None, None
+
+# ---------------------------------------------------------------------------
+# parsers: every parser emits the same canonical field set
+# ---------------------------------------------------------------------------
+
 def parse_ss(line):
+    """Three forms: whole-segment base64, base64 userinfo, plaintext
+    userinfo (password may contain '@' -> split at the last '@';
+    IPv6 '[::1]:port' supported). Fragment stripped first."""
     try:
         rest = line.split("://", 1)[1]
         rest = rest.split("#", 1)[0]
+        plugin = ""
+        if "?" in rest:
+            rest, qs = rest.split("?", 1)
+            plugin = urllib.parse.unquote(
+                (urllib.parse.parse_qs(qs).get("plugin") or [""])[0])
         if "@" in rest:
             ui_b64, hostport = rest.rsplit("@", 1)
-            ui = _b64d(ui_b64)
+            ui = None
+            try:
+                dec = _b64d_strict(ui_b64)
+                if ":" in dec:
+                    ui = dec
+            except Exception:
+                ui = None
+            if ui is None:
+                ui = urllib.parse.unquote(ui_b64)
         else:
-            ui = _b64d(rest)
-            hostport = None
+            ui = decode_b64url(rest)
             m = re.match(r"^(.*)@([^@]+:\d+)$", ui)
             if not m:
                 return None
             ui, hostport = m.group(1), m.group(2)
         method, password = ui.split(":", 1)
-        host, port = hostport.rsplit(":", 1)
-        return {"proto": "ss", "host": host, "port": int(port), "method": method,
-                "password": urllib.parse.unquote(password), "net": "tcp", "tls": "",
-                "sni": "", "path": "", "host_hdr": "", "pbk": "", "sid": "", "flow": "",
-                "name": ""}
+        host, port = _split_hostport(hostport)
+        if host is None:
+            return None
+        n = _blank_node("ss")
+        n.update({"host": host, "port": port, "method": method,
+                  "password": urllib.parse.unquote(password),
+                  "plugin": plugin})
+        return _normalize(n)
     except Exception:
         return None
+
+# Schemes we recognise but never dial: returned as a node-shaped dict with
+# '_unsupported' set (so load_nodes counts them instead of losing them).
+_UNSUPPORTED_SCHEMES = {"ssr", "hysteria", "hysteria2", "tuic", "anytls",
+                        "wireguard"}
 
 def parse_uri(line):
     line = line.strip()
@@ -118,50 +258,269 @@ def parse_uri(line):
     scheme = line.split("://")[0].lower()
     if scheme == "ss":
         return parse_ss(line)
+    if scheme in _UNSUPPORTED_SCHEMES:
+        n = _blank_node(scheme)
+        try:
+            p = urllib.parse.urlparse(line)
+            n["host"] = p.hostname or ""
+            n["port"] = p.port or 0
+        except Exception:
+            pass
+        n = _normalize(n)
+        n["_unsupported"] = True
+        return n
+    if scheme not in ("vless", "vmess", "trojan", "http", "socks5", "socks"):
+        return None
     try:
         p = urllib.parse.urlparse(line)
         q = urllib.parse.parse_qs(p.query or "")
         g = lambda k, d="": (q.get(k, [d]) or [d])[0]
         if scheme == "vmess":
-            raw = line.split("://", 1)[1]
-            j = json.loads(_b64d(raw))
-            return {"proto": "vmess", "host": j.get("add"), "port": int(j.get("port", 0)),
-                    "uuid": j.get("id"), "net": j.get("net", "tcp"), "tls": j.get("tls", ""),
-                    "sni": j.get("sni") or j.get("host", ""), "path": j.get("path", ""),
-                    "host_hdr": j.get("host", ""), "pbk": "", "sid": "", "flow": "",
-                    "name": j.get("ps", "")}
-        if scheme not in ("vless", "trojan"):
-            return None
-        return {"proto": scheme, "host": p.hostname, "port": p.port or 0,
-                "uuid": urllib.parse.unquote(p.username or "") if scheme == "vless" else None,
-                "password": urllib.parse.unquote(p.username or "") if scheme == "trojan" else None,
-                "net": g("type", "tcp"), "tls": g("security", ""),
-                "sni": g("sni", ""), "path": g("path", ""), "host_hdr": g("host", ""),
-                "pbk": g("pbk", ""), "sid": g("sid", ""), "flow": g("flow", ""),
-                "name": urllib.parse.unquote(p.fragment or "")}
+            # strip #fragment and ?query BEFORE base64-decoding
+            raw = line.split("://", 1)[1].split("#", 1)[0].split("?", 1)[0]
+            j = json.loads(decode_b64url(raw))
+            n = _blank_node("vmess")
+            n.update({"host": j.get("add"), "port": j.get("port", 0),
+                      "uuid": j.get("id"), "net": j.get("net", "tcp"),
+                      "tls": j.get("tls", ""),
+                      "sni": j.get("sni") or j.get("host", ""),
+                      "path": j.get("path", ""),
+                      "host_hdr": j.get("host", ""), "pbk": "", "sid": "",
+                      "flow": "", "name": j.get("ps", ""),
+                      "allow_insecure": bool(j.get("allowInsecure")),
+                      "fingerprint": j.get("fp", ""),
+                      "alpn": j.get("alpn", "")})
+            return _normalize(n)
+        if scheme in ("http", "socks5", "socks"):
+            proto = "socks5" if scheme == "socks" else "http"
+            n = _blank_node(proto)
+            n.update({"host": p.hostname, "port": p.port or 0,
+                      "uuid": urllib.parse.unquote(p.username or ""),
+                      "password": urllib.parse.unquote(p.password or ""),
+                      "name": urllib.parse.unquote(p.fragment or "")})
+            return _normalize(n)
+        # vless / trojan. trojan is TLS by definition: no security param
+        # still means tls (vless keeps the empty default).
+        tls = g("security", "")
+        if not tls and scheme == "trojan":
+            tls = "tls"
+        n = _blank_node(scheme)
+        n.update({"host": p.hostname, "port": p.port or 0,
+                  "uuid": urllib.parse.unquote(p.username or "") if scheme == "vless" else "",
+                  "password": urllib.parse.unquote(p.username or "") if scheme == "trojan" else "",
+                  "net": g("type", "tcp"), "tls": tls,
+                  "sni": g("sni", ""), "path": g("path", ""),
+                  "host_hdr": g("host", ""), "pbk": g("pbk", ""),
+                  "sid": g("sid", ""), "flow": g("flow", ""),
+                  "name": urllib.parse.unquote(p.fragment or ""),
+                  "allow_insecure": g("allowInsecure", "") in ("1", "true", "True"),
+                  "fingerprint": g("fp", ""), "alpn": g("alpn", "")})
+        return _normalize(n)
     except Exception:
         return None
 
 def parse_clash(text):
+    """Returns (nodes, unsupported, garbage). Testable: vless/vmess/trojan/
+    ss (no plugin)/http/socks5. Unsupported: ssr/hysteria/hysteria2/tuic/
+    anytls/wireguard, unknown proxy types, ss with plugin/plugin-opts.
+    Garbage: entries without a usable server/port."""
     import yaml
-    doc = yaml.safe_load(text) or {}
-    out = []
-    for p in doc.get("proxies", []) or []:
-        t = (p.get("type") or "").lower()
-        if t not in ("vless", "vmess", "trojan", "ss"):
+    try:
+        doc = yaml.safe_load(text) or {}
+    except Exception:
+        return [], 0, 0
+    proxies = doc.get("proxies") if isinstance(doc, dict) else None
+    if not proxies:
+        return [], 0, 0
+    nodes, unsupported, garbage = [], 0, 0
+    for p in proxies:
+        if not isinstance(p, dict):
+            garbage += 1
+            continue
+        t = str(p.get("type") or "").lower()
+        server, port = p.get("server"), p.get("port")
+        if not server or not port:
+            garbage += 1
+            continue
+        if t in _UNSUPPORTED_SCHEMES:
+            unsupported += 1
+            continue
+        if t not in ("vless", "vmess", "trojan", "ss", "http", "socks5", "socks"):
+            unsupported += 1
+            continue
+        if t == "ss" and (p.get("plugin") or p.get("plugin-opts")):
+            unsupported += 1
             continue
         ropts = p.get("reality-opts") or {}
-        tls_flag = "reality" if ropts.get("public-key") else ("tls" if p.get("tls") else "")
-        out.append({"proto": t, "host": p.get("server"), "port": int(p.get("port") or 0),
-                    "uuid": p.get("uuid"), "password": p.get("password"),
-                    "cipher": p.get("cipher", ""), "method": p.get("cipher", ""),
-                    "net": p.get("network", "tcp"), "tls": tls_flag,
-                    "sni": p.get("servername") or p.get("sni") or "",
-                    "path": (p.get("ws-opts") or {}).get("path", ""),
-                    "host_hdr": (p.get("ws-opts") or {}).get("headers", {}).get("Host", ""),
-                    "pbk": ropts.get("public-key", ""), "sid": ropts.get("short-id", ""),
-                    "flow": p.get("flow", ""), "name": p.get("name", "")})
-    return out
+        # trojan is TLS by definition even when `tls:` is not written
+        tls_flag = ("reality" if ropts.get("public-key")
+                    else ("tls" if (p.get("tls") or t == "trojan") else ""))
+        ws_opts = p.get("ws-opts") or {}
+        alpn = p.get("alpn", "")
+        if isinstance(alpn, (list, tuple)):
+            alpn = ",".join(str(a) for a in alpn)
+        n = _blank_node("socks5" if t == "socks" else t)
+        n.update({"host": server, "port": port,
+                  "uuid": p.get("uuid") or (p.get("username") if t in ("http", "socks5", "socks") else ""),
+                  "password": p.get("password") or "",
+                  "cipher": p.get("cipher", ""),
+                  "method": p.get("cipher", ""),
+                  "net": p.get("network", "tcp"), "tls": tls_flag,
+                  "sni": p.get("servername") or p.get("sni") or "",
+                  "path": ws_opts.get("path", ""),
+                  "host_hdr": (ws_opts.get("headers") or {}).get("Host", ""),
+                  "pbk": ropts.get("public-key", ""),
+                  "sid": ropts.get("short-id", ""),
+                  "flow": p.get("flow", ""),
+                  "name": p.get("name", ""),
+                  "allow_insecure": bool(p.get("skip-cert-verify")),
+                  "fingerprint": p.get("client-fingerprint") or p.get("fingerprint") or "",
+                  "alpn": alpn})
+        nodes.append(_normalize(n))
+    return nodes, unsupported, garbage
+
+def parse_singbox(text):
+    """sing-box JSON ('outbounds' list). Testable: vless/vmess/trojan/
+    shadowsocks/http/socks; unsupported: hysteria2/tuic/anytls (+ss with
+    plugin). Routing-only outbounds (direct/block/selector/...) are not
+    entries and are ignored. Returns (nodes, unsupported, garbage)."""
+    try:
+        doc = json.loads(text)
+    except Exception:
+        return [], 0, 0
+    outbounds = doc.get("outbounds") if isinstance(doc, dict) else None
+    if not isinstance(outbounds, list):
+        return [], 0, 0
+    nodes, unsupported, garbage = [], 0, 0
+    for ob in outbounds:
+        if not isinstance(ob, dict):
+            continue
+        t = str(ob.get("type") or "").lower()
+        if t in ("direct", "block", "dns", "selector", "urltest",
+                 "hysteria", "hysteria2", "tuic", "anytls", "wireguard"):
+            if t in ("hysteria", "hysteria2", "tuic", "anytls", "wireguard"):
+                unsupported += 1
+            continue
+        if t not in ("vless", "vmess", "trojan", "shadowsocks", "http", "socks"):
+            continue
+        server, port = ob.get("server"), ob.get("server_port")
+        if not server or not port:
+            garbage += 1
+            continue
+        if t == "shadowsocks" and ob.get("plugin"):
+            unsupported += 1
+            continue
+        tls_cfg = ob.get("tls") or {}
+        reality = tls_cfg.get("reality") or {}
+        if reality.get("enabled") and reality.get("public_key"):
+            tls_flag, pbk, sid = "reality", reality.get("public_key", ""), reality.get("short_id", "")
+        elif tls_cfg.get("enabled") or t == "trojan":
+            tls_flag, pbk, sid = "tls", "", ""
+        else:
+            tls_flag, pbk, sid = "", "", ""
+        transport = ob.get("transport") or {}
+        alpn = tls_cfg.get("alpn", "")
+        if isinstance(alpn, (list, tuple)):
+            alpn = ",".join(str(a) for a in alpn)
+        utls = tls_cfg.get("utls") or {}
+        proto = "ss" if t == "shadowsocks" else t
+        n = _blank_node(proto)
+        n.update({"host": server, "port": port,
+                  "uuid": ob.get("uuid") or (ob.get("username") if t in ("http", "socks") else ""),
+                  "password": ob.get("password") or "",
+                  "method": ob.get("method", ""),
+                  "cipher": ob.get("method", ""),
+                  "net": str(transport.get("type") or "tcp"),
+                  "tls": tls_flag,
+                  "sni": tls_cfg.get("server_name") or "",
+                  "path": transport.get("path", ""),
+                  "host_hdr": (transport.get("headers") or {}).get("Host", ""),
+                  "pbk": pbk, "sid": sid,
+                  "flow": ob.get("flow", ""),
+                  "name": ob.get("tag", ""),
+                  "allow_insecure": bool(tls_cfg.get("insecure")),
+                  "fingerprint": utls.get("fingerprint", ""),
+                  "alpn": alpn})
+        nodes.append(_normalize(n))
+    return nodes, unsupported, garbage
+
+def _parse_uri_list(text):
+    """URI/base64 lines. '#' comment lines are skipped. Returns
+    (nodes, unsupported, garbage)."""
+    nodes, unsupported, garbage = [], 0, 0
+    seen_garbage = set()
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        n = parse_uri(line)
+        if n is None and "://" not in line:
+            # a bare base64 line (e.g. one vmess blob per line)
+            try:
+                dec = decode_b64url(line)
+            except Exception:
+                dec = ""
+            if "://" in dec:
+                sub_n, sub_u, sub_g = _parse_uri_list(dec)
+                nodes.extend(sub_n)
+                unsupported += sub_u
+                garbage += sub_g
+                continue
+        if n is None:
+            if line not in seen_garbage:
+                seen_garbage.add(line)
+                garbage += 1
+        elif n.get("_unsupported"):
+            unsupported += 1
+        elif n.get("plugin"):
+            # ss with plugin: never dialled as a plain ss
+            unsupported += 1
+        else:
+            nodes.append(n)
+    return nodes, unsupported, garbage
+
+def load_nodes(url):
+    """Content-sniffed loader: tries sing-box JSON, Clash YAML and the
+    URI/base64 list on the raw text and on its base64-decoded form, and
+    keeps whichever yields the most testable nodes (so a Clash file with
+    a .txt suffix still parses). Returns (nodes, unsupported, garbage)
+    with unsupported/garbage deduplicated per file."""
+    text = fetch(url)
+    candidates = []
+    texts = []
+    for cand in (text, try_b64(text)):
+        if cand not in texts:
+            texts.append(cand)
+    for cand in texts:
+        for parser in (parse_singbox, parse_clash, _parse_uri_list):
+            n, u, g = parser(cand)
+            if n or u or g:
+                candidates.append((n, u, g))
+    if not candidates:
+        return [], 0, 0
+    return max(candidates, key=lambda c: len(c[0]))
+
+def spread_sample(nodes, k):
+    """Evenly spaced sample of k nodes across the file (avoids testing one server cluster)."""
+    if len(nodes) <= k:
+        return nodes
+    step = len(nodes) / k
+    return [nodes[int(i * step)] for i in range(k)]
+
+def node_key(n):
+    """Canonical dedup identity: proto|host|port|(uuid or password),
+    plus method for ss. URI and Clash parses of the same node produce
+    the same key (both emit the same canonical field set)."""
+    n = _normalize(n)
+    ident = n.get("uuid") or n.get("password") or ""
+    k = f"{n['proto']}|{n['host']}|{n['port']}|{ident}"
+    if n["proto"] == "ss":
+        k += f"|{n.get('method', '')}"
+    return k
+
+# ---------------------------------------------------------------------------
+# xray outbound construction
+# ---------------------------------------------------------------------------
 
 def stream_settings(n):
     # tls/net arrive as strings from most parsers, but vmess JSON sometimes
@@ -180,12 +539,21 @@ def stream_settings(n):
     ss = {"network": net,
           "security": "reality" if sec == "reality" else ("tls" if sec == "tls" else "none")}
     if sec == "tls":
-        ss["tlsSettings"] = {"serverName": n.get("sni") or n.get("host") or ""}
+        tls_settings = {"serverName": n.get("sni") or n.get("host") or "",
+                        "allowInsecure": bool(n.get("allow_insecure"))}
+        if n.get("fingerprint"):
+            tls_settings["fingerprint"] = n["fingerprint"]
+        if n.get("alpn"):
+            tls_settings["alpn"] = [a.strip() for a in str(n["alpn"]).split(",") if a.strip()]
+        ss["tlsSettings"] = tls_settings
     elif sec == "reality":
         if not n.get("pbk"):
             return None
-        ss["realitySettings"] = {"serverName": n.get("sni") or n.get("host") or "",
-                                 "publicKey": n["pbk"], "shortId": n.get("sid") or ""}
+        reality_settings = {"serverName": n.get("sni") or n.get("host") or "",
+                            "publicKey": n["pbk"], "shortId": n.get("sid") or ""}
+        if n.get("fingerprint"):
+            reality_settings["fingerprint"] = n["fingerprint"]
+        ss["realitySettings"] = reality_settings
     if net == "ws":
         ss["wsSettings"] = {"path": n.get("path") or "/",
                             "headers": {"Host": n.get("host_hdr") or n.get("sni") or n.get("host") or ""}}
@@ -197,6 +565,18 @@ def stream_settings(n):
 def to_outbound(n, tag):
     if not n.get("host") or not n.get("port"):
         return None
+    if n.get("plugin"):
+        return None  # ss with plugin: never dialled as a plain ss
+    if n["proto"] in ("http", "socks5"):
+        users = []
+        if n.get("uuid") or n.get("password"):
+            users = [{"user": n.get("uuid") or "", "pass": n.get("password") or ""}]
+        server = {"address": n["host"], "port": n["port"]}
+        if users:
+            server["users"] = users
+        return {"tag": tag, "protocol": "http" if n["proto"] == "http" else "socks",
+                "settings": {"servers": [server]},
+                "streamSettings": {"network": "tcp"}}
     ss = stream_settings(n)
     if ss is None:
         return None
@@ -231,102 +611,223 @@ def to_outbound(n, tag):
                 "streamSettings": {"network": "tcp"}}
     return None
 
-def test_batch(nodes):
-    """Test up to BATCH nodes with one xray process. Returns list of dicts."""
+# ---------------------------------------------------------------------------
+# batch testing with rig-error isolation
+# ---------------------------------------------------------------------------
+
+def _xray_config_test(cfg_path, timeout=15):
+    """Read-only config validation: `xray run -test -config cfg`.
+    Returns (ok, stderr_tail). Never dials anything."""
+    try:
+        r = subprocess.run([XRAY, "run", "-test", "-config", cfg_path],
+                           capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError as e:
+        return False, f"xray binary not found: {e}"
+    except Exception as e:
+        return False, str(e)[:200]
+    tail = (r.stderr or "")[-2000:]
+    if r.stdout:
+        tail = ((r.stdout or "")[-500:] + "\n" + tail)[-2000:]
+    return (r.returncode == 0), tail
+
+def _build_cfg(idx_map):
     inbounds, outbounds, rules = [], [], []
+    for i, port, n in idx_map:
+        ob = to_outbound(n, f"n{i}")
+        if ob is None:
+            continue
+        inbounds.append({"tag": f"in{i}", "port": port, "protocol": "socks",
+                         "settings": {"auth": "noauth", "udp": False}})
+        outbounds.append(ob)
+        rules.append({"type": "field", "inboundTag": [f"in{i}"], "outboundTag": f"n{i}"})
+    return {"log": {"loglevel": "warning"},
+            "inbounds": inbounds, "outbounds": outbounds,
+            "routing": {"rules": rules}}
+
+def _test_batch_once(nodes):
+    """One attempt over `nodes`. Returns (results, rig_error). Results are
+    per-node dicts in input order; rig_error means the tool (not the nodes)
+    failed: xray died, or the batch fast-failed (median probe <0.5s and
+    >80% failed). rig_error results carry alive=None, reason='rig_error'."""
+    cfg_path = os.path.join(HERE, "batch-cfg.json")
     idx_map = []
+    unsupported_idx = {}
     for i, n in enumerate(nodes):
         try:
             ob = to_outbound(n, f"n{i}")
         except Exception:
             ob = None  # one malformed node must not kill the whole sweep
         if ob is None:
+            unsupported_idx[i] = True
             continue
-        port = BASE_PORT + i
-        inbounds.append({"tag": f"in{i}", "port": port, "protocol": "socks",
-                         "settings": {"auth": "noauth", "udp": False}})
-        outbounds.append(ob)
-        rules.append({"type": "field", "inboundTag": [f"in{i}"], "outboundTag": f"n{i}"})
-        idx_map.append((i, port, n))
-    if not inbounds:
-        return [{"node": n, "alive": None, "reason": "unsupported"} for n in nodes]
-    cfg = {"log": {"loglevel": "warning"},
-           "inbounds": inbounds, "outbounds": outbounds,
-           "routing": {"rules": rules}}
-    cfg_path = os.path.join(HERE, "batch-cfg.json")
+        idx_map.append((i, BASE_PORT + i, n))
+    if not idx_map:
+        return ([{"node": n, "alive": None, "reason": "unsupported"} for n in nodes],
+                False)
+    bad_idx = set()
+    cfg = _build_cfg(idx_map)
     with open(cfg_path, "w") as f:
         json.dump(cfg, f)
-    proc = subprocess.Popen([XRAY, "run", "-config", cfg_path],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    results = {}
+    # 1. Validate the whole-batch config before starting xray. On failure,
+    #    isolate per node with single-outbound -test runs: only the bad
+    #    nodes are marked invalid_config, the rest are tested normally.
+    ok, test_tail = _xray_config_test(cfg_path)
+    if not ok:
+        good = []
+        for (i, port, n) in idx_map:
+            single = {"log": {"loglevel": "warning"},
+                      "inbounds": [{"tag": "in0", "port": BASE_PORT, "protocol": "socks",
+                                    "settings": {"auth": "noauth", "udp": False}}],
+                      "outbounds": [to_outbound(n, "n0")],
+                      "routing": {"rules": [{"type": "field", "inboundTag": ["in0"],
+                                             "outboundTag": "n0"}]}}
+            with open(cfg_path, "w") as f:
+                json.dump(single, f)
+            ok1, _ = _xray_config_test(cfg_path)
+            if ok1:
+                good.append((i, port, n))
+            else:
+                bad_idx.add(i)
+        if not good:
+            # every single node "failed" validation: the tool itself is
+            # broken, not the nodes
+            return ([{"node": n, "alive": None,
+                      "reason": "unsupported" if i in unsupported_idx else "rig_error",
+                      **({"stderr_tail": test_tail} if i not in unsupported_idx else {})}
+                     for i, n in enumerate(nodes)], True)
+        idx_map = good
+        cfg = _build_cfg(idx_map)
+        with open(cfg_path, "w") as f:
+            json.dump(cfg, f)
+    # 2. Launch xray, stderr to disk (overwritten per batch).
+    err_path = os.path.join(HERE, "xray-stderr.log")
+    err_f = open(err_path, "w")
     try:
-        for _ in range(30):
+        try:
+            proc = subprocess.Popen([XRAY, "run", "-config", cfg_path],
+                                    stdout=subprocess.DEVNULL, stderr=err_f)
+        except Exception as e:
+            return ([{"node": n, "alive": None,
+                      "reason": "unsupported" if i in unsupported_idx else "rig_error",
+                      **({"stderr_tail": str(e)[:500]} if i not in unsupported_idx else {})}
+                     for i, n in enumerate(nodes)], True)
+        results = {}
+        rig = False
+        try:
+            # readiness: probe idx_map[0]'s real port, watch the process
+            ready_port = idx_map[0][1]
+            for _ in range(30):
+                if proc.poll() is not None:
+                    rig = True
+                    break
+                try:
+                    s = socket.create_connection(("127.0.0.1", ready_port), timeout=0.5)
+                    s.close()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            if proc.poll() is not None:
+                rig = True
+            if not rig:
+                def probe(item):
+                    i, port, n = item
+                    t0 = time.time()
+                    try:
+                        r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+                                            "--socks5-hostname", f"127.0.0.1:{port}",
+                                            "--max-time", str(CURL_TIMEOUT), TEST_URL],
+                                           capture_output=True, text=True, timeout=CURL_TIMEOUT + 5)
+                        ms = int((time.time() - t0) * 1000)
+                        code = (r.stdout or "").strip()
+                        rc = r.returncode
+                        if rc == 0 and code == "204":
+                            return i, {"node": n, "alive": True, "http": code,
+                                       "ms": ms, "curl_code": 0}
+                        if rc == 0:
+                            return i, {"node": n, "alive": False, "http": code,
+                                       "ms": ms, "curl_code": 0,
+                                       "reason": f"http:{code}"}
+                        return i, {"node": n, "alive": False, "http": code,
+                                   "ms": ms, "curl_code": rc,
+                                   "reason": f"curl:{rc}"}
+                    except Exception as e:
+                        ms = int((time.time() - t0) * 1000)
+                        return i, {"node": n, "alive": False, "ms": ms,
+                                   "curl_code": None, "reason": str(e)[:60]}
+                with ThreadPoolExecutor(max_workers=min(32, len(idx_map))) as ex:
+                    for i, res in ex.map(probe, idx_map):
+                        results[i] = res
+                if proc.poll() is not None:
+                    rig = True
+                if not rig:
+                    # fast-fail: a batch that dies in milliseconds is a
+                    # rig failure, not 200 dead nodes
+                    probed = [results[i] for i, _, _ in idx_map if i in results]
+                    if probed:
+                        mss = sorted(r.get("ms", 0) for r in probed)
+                        med = mss[len(mss) // 2]
+                        fails = sum(1 for r in probed if r.get("alive") is not True)
+                        if med < 500 and fails / len(probed) > 0.8:
+                            rig = True
+        finally:
+            proc.terminate()
             try:
-                s = socket.create_connection(("127.0.0.1", BASE_PORT), timeout=0.5)
-                s.close()
-                break
-            except OSError:
-                time.sleep(0.1)
-        def probe(item):
-            i, port, n = item
-            t0 = time.time()
+                proc.wait(timeout=3)
+            except Exception:
+                proc.kill()
+        err_f.close()
+        err_f = None
+        if rig:
             try:
-                r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
-                                    "--socks5-hostname", f"127.0.0.1:{port}",
-                                    "--max-time", str(CURL_TIMEOUT), TEST_URL],
-                                   capture_output=True, text=True, timeout=CURL_TIMEOUT + 5)
-                ms = int((time.time() - t0) * 1000)
-                return i, {"node": n, "alive": (r.stdout or "").strip() == "204",
-                           "http": (r.stdout or "").strip(), "ms": ms}
-            except Exception as e:
-                return i, {"node": n, "alive": False, "reason": str(e)[:60]}
-        with ThreadPoolExecutor(max_workers=len(idx_map)) as ex:
-            for i, res in ex.map(probe, idx_map):
-                results[i] = res
+                stderr_tail = open(err_path).read()[-2000:]
+            except Exception:
+                stderr_tail = test_tail if not ok else ""
+            out = []
+            for i, n in enumerate(nodes):
+                if i in bad_idx:
+                    out.append({"node": n, "alive": None, "reason": "invalid_config"})
+                elif i in unsupported_idx:
+                    out.append({"node": n, "alive": None, "reason": "unsupported"})
+                else:
+                    out.append({"node": n, "alive": None, "reason": "rig_error",
+                                "stderr_tail": stderr_tail})
+            return out, True
+        out = []
+        for i, n in enumerate(nodes):
+            if i in bad_idx:
+                out.append({"node": n, "alive": None, "reason": "invalid_config"})
+            elif i in unsupported_idx:
+                out.append({"node": n, "alive": None, "reason": "unsupported"})
+            else:
+                out.append(results.get(i, {"node": n, "alive": None, "reason": "unsupported"}))
+        return out, False
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=3)
-        except Exception:
-            proc.kill()
-    out = []
-    tested_idx = {i for i, _, _ in idx_map}
-    for i, n in enumerate(nodes):
-        out.append(results.get(i, {"node": n, "alive": None, "reason": "unsupported"}))
-    return out
+        if err_f is not None:
+            try:
+                err_f.close()
+            except Exception:
+                pass
 
-def load_nodes(url):
-    text = fetch(url)
-    if url.endswith((".yaml", ".yml")) or "clash" in url:
-        try:
-            nodes = parse_clash(text)
-            if nodes:
-                return nodes
-        except Exception:
-            pass
-    return [x for x in (parse_uri(l) for l in try_b64(text).splitlines()) if x]
-
-def spread_sample(nodes, k):
-    """Evenly spaced sample of k nodes across the file (avoids testing one server cluster)."""
-    if len(nodes) <= k:
-        return nodes
-    step = len(nodes) / k
-    return [nodes[int(i * step)] for i in range(k)]
-
-def node_key(n):
-    """Identity of a node for dedup: every connection parameter except its display name."""
-    k = {kk: vv for kk, vv in n.items() if kk != "name"}
-    return json.dumps(k, sort_keys=True, ensure_ascii=False)
-
+def test_batch(nodes):
+    """Test up to BATCH nodes with one xray process. Returns list of dicts
+    in input order. A rig_error batch is retried once at half size; if it
+    still fails at the tool level the rig_error verdicts stand."""
+    results, rig = _test_batch_once(nodes)
+    if rig and len(nodes) > 1:
+        mid = len(nodes) // 2
+        r1, _ = _test_batch_once(nodes[:mid])
+        r2, _ = _test_batch_once(nodes[mid:])
+        results = r1 + r2
+    return results
 
 def run_sweep():
     """Full sweep: every unique node across all subscriptions, dialed once.
 
-    Nodes repeat across subscriptions (12,791 of them appear in several), so
-    dedup globally by connection parameters and test each unique node once,
-    then map the verdict back to every subscription containing it. Results
-    are written incrementally after each batch, so a killed run still leaves
-    a partial file with complete=false.
+    Nodes repeat across subscriptions, so dedup globally by the canonical
+    node_key and test each unique node once, then map the verdict back to
+    every subscription containing it. Results are written incrementally
+    after each batch, so a killed run still leaves a partial file with
+    complete=false.
 
     Exit code: 0 when the sweep completes (status="ok") or stops early at
     the internal deadline (status="partial"); 1 when there are 0 unique
@@ -340,13 +841,14 @@ def run_sweep():
     latest_path = os.environ.get("OUT_JSON") or os.path.join(HERE, "liveness-latest.json")
     dated_path = os.environ.get("OUT_DATED") or os.path.join(HERE, f"liveness-{cst.strftime('%Y%m%d')}.json")
     sid = _sweep_id()
-    subs = []  # (entry, url, [keys], error)
+    subs = []  # (entry, url, [deduped keys], parse_unsupported, garbage, parsed, error)
     keys = []
     all_nodes = {}
     verdicts = {}
 
     def save(status, complete, verbose):
-        out = {"date": cst_date,
+        out = {"schema_version": SCHEMA_VERSION,
+               "date": cst_date,
                "tested_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                "sweep_started_at": started,
                "sweep_id": sid,
@@ -355,26 +857,39 @@ def run_sweep():
                "method": "full sweep: every unique node dialed once (deduped across subs), xray + curl gstatic generate_204, 8s timeout",
                "unique_nodes": len(keys),
                "results": []}
-        for entry, url, skeys, err in subs:
+        for entry, url, skeys, parse_uns, garbage, parsed, err in subs:
             if err is not None:
                 out["results"].append({"url": url, "error": err})
                 continue
-            tested = alive = unsupported = 0
+            tested = alive = unsupported_to = skipped = rig_error = 0
             for k in skeys:
                 r = verdicts.get(k)
                 if r is None:
+                    skipped += 1
                     continue
-                if r["alive"] is None:
-                    unsupported += 1
+                if r.get("reason") == "rig_error":
+                    rig_error += 1
+                elif r["alive"] is None:
+                    unsupported_to += 1
                 else:
                     tested += 1
                     alive += 1 if r["alive"] else 0
+            # unique = distinct testable keys actually dialed (verdict, or
+            # rig_error); to_outbound/invalid_config rejections land in
+            # unsupported instead, so parsed == unique + unsupported +
+            # garbage + skipped holds exactly.
+            unique = tested + rig_error
+            unsupported = parse_uns + unsupported_to
             rate = (alive / tested) if tested else None
             out["results"].append({"url": url, "grade": entry.get("grade"), "score": entry.get("score"),
-                                   "tested": tested, "alive": alive, "unsupported": unsupported,
+                                   "parsed": parsed, "unique": unique,
+                                   "tested": tested, "alive": alive,
+                                   "unsupported": unsupported, "garbage": garbage,
+                                   "skipped": skipped, "rig_error": rig_error,
                                    "alive_rate": rate})
             if verbose:
-                print(f"{url}: {alive}/{tested} alive (unsupported {unsupported})")
+                print(f"{url}: {alive}/{tested} alive (unsupported {unsupported}, "
+                      f"garbage {garbage}, skipped {skipped}, rig_error {rig_error})")
         for p in (latest_path, dated_path):
             with open(p, "w") as f:
                 json.dump(out, f, ensure_ascii=False, indent=1)
@@ -385,18 +900,23 @@ def run_sweep():
         for entry in q["ranking"]:
             url = entry["url"]
             try:
-                nodes = load_nodes(url)
+                nodes, parse_uns, garbage = load_nodes(url)
             except Exception as e:
-                subs.append((entry, url, [], str(e)[:120]))
+                subs.append((entry, url, [], 0, 0, 0, str(e)[:120]))
                 print(f"{url}: FETCH ERROR {e}")
                 continue
-            keys = []
+            skeys = []
+            seen = set()
             for n in nodes:
                 k = node_key(n)
                 all_nodes.setdefault(k, n)
-                keys.append(k)
-            subs.append((entry, url, keys, None))
-            print(f"{url}: loaded {len(nodes)} nodes ({len(set(keys))} unique in file)")
+                if k not in seen:
+                    seen.add(k)
+                    skeys.append(k)
+            parsed = len(seen) + parse_uns + garbage
+            subs.append((entry, url, skeys, parse_uns, garbage, parsed, None))
+            print(f"{url}: parsed {parsed} ({len(skeys)} unique testable, "
+                  f"unsupported {parse_uns}, garbage {garbage})")
         keys = list(all_nodes.keys())
         print(f"total unique nodes to test: {len(keys)}")
         if not keys:
@@ -433,7 +953,10 @@ if __name__ == "__main__":
         cases = [("shaoyouvip (expect ALIVE)", "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/mihomo.yaml", 8),
                  ("sub1 (expect DEAD)", "https://cdn.jsdelivr.net/gh/Alirewa/V2ray-Configs@main/sub1.txt", 8)]
         for label, url, k in cases:
-            nodes = spread_sample(load_nodes(url), k)
+            nodes, uns, gar = load_nodes(url)
+            print(f"{label}: parsed {len(nodes) + uns + gar} "
+                  f"({len(nodes)} testable, unsupported {uns}, garbage {gar})")
+            nodes = spread_sample(nodes, k)
             res = test_batch(nodes)
             alive = sum(1 for r in res if r["alive"] is True)
             tested = sum(1 for r in res if r["alive"] is not None)
