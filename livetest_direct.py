@@ -134,8 +134,17 @@ def parse_clash(text):
     return out
 
 def stream_settings(n):
-    net = (n.get("net") or "tcp").lower()
-    sec = (n.get("tls") or "").lower()
+    # tls/net arrive as strings from most parsers, but vmess JSON sometimes
+    # carries a boolean ("tls": true). Coerce instead of crashing the sweep.
+    net = n.get("net") or "tcp"
+    net = net if isinstance(net, str) else str(net)
+    net = net.lower()
+    sec = n.get("tls") or ""
+    if isinstance(sec, bool):
+        sec = "tls" if sec else ""
+    elif not isinstance(sec, str):
+        sec = str(sec)
+    sec = sec.lower()
     if net not in ("tcp", "ws", "xhttp"):
         return None
     ss = {"network": net,
@@ -197,7 +206,10 @@ def test_batch(nodes):
     inbounds, outbounds, rules = [], [], []
     idx_map = []
     for i, n in enumerate(nodes):
-        ob = to_outbound(n, f"n{i}")
+        try:
+            ob = to_outbound(n, f"n{i}")
+        except Exception:
+            ob = None  # one malformed node must not kill the whole sweep
         if ob is None:
             continue
         port = BASE_PORT + i
