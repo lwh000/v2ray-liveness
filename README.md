@@ -1,1 +1,30 @@
-IyB2MnJheS1saXZlbmVzcwoKRGFpbHkgbGl2ZW5lc3Mgc3dlZXAgb2YgcHVibGljIFYyUmF5IC8gQ2xhc2ggc3Vic2NyaXB0aW9uIGxpbmtzLgoKIyMgV2hhdCBpdCBkb2VzCgpgbGl2ZXRlc3RfZGlyZWN0LnB5YCB0YWtlcyB0aGUgc3Vic2NyaXB0aW9uIGxpc3QgZnJvbQpgcXVhbGl0eS1zY3JlZW5pbmctMjAyNjExMzAuanNvbmAsIGxvYWRzIGV2ZXJ5IG5vZGUgaW4gZXZlcnkgc3Vic2NyaXB0aW9uLApkZWR1cHMgdGhlbSBnbG9iYWxseSAodGhlIHNhbWUgc2VydmVyIHNob3dzIHVwIGluIHNldmVyYWwgbGlzdHMpIGFuZCBkaWFscwplYWNoIHVuaXF1ZSBub2RlIG9uY2UgZGlyZWN0bHkgd2l0aCB4cmF5IChsb2NhbCB0ZXN0IGNsaWVudCwgbG9jYWxob3N0LW9ubHkKU09DS1MgaW5ib3VuZHMpLCBjaGVja2luZyBgaHR0cDovL3d3dy5nc3RhdGljLmNvbS9nZW5lcmF0ZV8yMDRgIHRocm91Z2ggaXQuCkEgYDIwNGAgY291bnRzIGFzIGFsaXZlLiBSZXN1bHRzIGxhbmQgaW4gYHJlc3VsdHMvYCBhcwpgbGl2ZW5lc3MtWVlZWU1NREQuanNvbmAgcGx1cyBgbGl2ZW5lc3MtbGF0ZXN0Lmpzb25gLiBBIGZ1bGwgc3dlZXAgaXMgYWJvdXQKMzEsMDAwIHVuaXF1ZSBub2RlcyBhbmQgdGFrZXMgcm91Z2hseSAyMOKAkzMwIG1pbnV0ZXM7IHJlc3VsdHMgYXJlIHdyaXR0ZW4KaW5jcmVtZW50YWxseSwgc28gYW4gaW50ZXJydXB0ZWQgcnVuIHN0aWxsIGxlYXZlcyBhIHBhcnRpYWwgZmlsZSBtYXJrZWQKYGNvbXBsZXRlOiBmYWxzZWAuCgpObyBwcm94eSBzZXJ2aWNlIGlzIHJ1biBvciBwdWJsaXNoZWQuIE5vdGhpbmcgaGVyZSBzZXJ2ZXMgdHJhZmZpYyB0byBhbnlvbmU7Cml0IG9ubHkgbWVhc3VyZXMgd2hldGhlciBwdWJsaWMgbm9kZXMgYW5zd2VyLgoKIyMgU2NoZWR1bGUKCkdpdEh1YiBBY3Rpb25zLCBkYWlseSBhdCAwMTozMCBDU1QgKGAzMCAxNyAqICogKmAgVVRDKSwgcGx1cyBvbiBwdXNoIHRvIHRoZQpzY3JpcHQvd29ya2Zsb3cgYW5kIG1hbnVhbCBkaXNwYXRjaC4KCiMjIFJlc3VsdHMKCmByZXN1bHRzL2xpdmVuZXNzLWxhdGVzdC5qc29uYCDigJQgb25lIGVudHJ5IHBlciBzdWJzY3JpcHRpb246IGB1cmxgLCBgdGVzdGVkYCwKYGFsaXZlYCwgYHVuc3VwcG9ydGVkYCwgYGFsaXZlX3JhdGVgLiBBIGB0ZXN0ZWRgIG9mIDAgbWVhbnMgdGhlIHN1YnNjcmlwdGlvbgpjb3VsZCBub3QgYmUgcGFyc2VkIHRoYXQgZGF5LCBub3QgdGhhdCBpdCBpcyBkZWFkLgo=
+# v2ray-liveness
+
+Daily liveness sweep of public V2Ray / Clash subscription links.
+
+## What it does
+
+`livetest_direct.py` takes the subscription list from
+`quality-screening-20261130.json`, loads every node in every subscription,
+dedups them globally (the same server shows up in several lists) and dials
+each unique node once directly with xray (local test client, localhost-only
+SOCKS inbounds), checking `http://www.gstatic.com/generate_204` through it.
+A `204` counts as alive. Results land in `results/` as
+`liveness-YYYYMMDD.json` plus `liveness-latest.json`. A full sweep is about
+31,000 unique nodes and takes roughly 20–30 minutes; results are written
+incrementally, so an interrupted run still leaves a partial file marked
+`complete: false`.
+
+No proxy service is run or published. Nothing here serves traffic to anyone;
+it only measures whether public nodes answer.
+
+## Schedule
+
+GitHub Actions, daily at 01:30 CST (`30 17 * * *` UTC), plus on push to the
+script/workflow and manual dispatch.
+
+## Results
+
+`results/liveness-latest.json` — one entry per subscription: `url`, `tested`,
+`alive`, `unsupported`, `alive_rate`. A `tested` of 0 means the subscription
+could not be parsed that day, not that it is dead.
