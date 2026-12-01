@@ -3,7 +3,10 @@ name: liveness
 # Daily liveness sweep of public V2Ray/Clash subscription links.
 # The runner dials each sampled node directly (xray as a local test client
 # with localhost-only SOCKS inbounds) and records alive rates. No proxy
-# service is published. Results are committed back to results/.
+# service is published. Results are committed back to results/ and also
+# uploaded as a run artifact. The sweep script writes liveness-latest.json
+# plus a dated liveness-YYYYMMDD.json (Asia/Shanghai date); a partial or
+# error run still writes both files, and Publish runs even on failure.
 on:
   push:
     paths:
@@ -25,6 +28,8 @@ jobs:
   sweep:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      TZ: Asia/Shanghai
     steps:
       - uses: actions/checkout@v4
 
@@ -44,14 +49,30 @@ jobs:
       - name: Publish results
         if: always()
         run: |
-          if [ ! -f liveness-20261130.json ]; then echo "no results file, nothing to publish"; exit 0; fi
           mkdir -p results
-          DATE=$(date +%Y%m%d)
-          cp liveness-20261130.json "results/liveness-${DATE}.json"
-          cp liveness-20261130.json results/liveness-latest.json
+          DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
+          if [ -f liveness-latest.json ]; then
+            python3 -c "import json; d=json.load(open('liveness-latest.json')); assert d.get('status') in ('ok','partial','error'), d.get('status'); print('status:', d.get('status'), 'complete:', d.get('complete'), 'sweep_id:', d.get('sweep_id'), 'unique_nodes:', d.get('unique_nodes'))"
+            cp liveness-latest.json results/liveness-latest.json
+            if [ -f "liveness-${DATE}.json" ]; then
+              cp "liveness-${DATE}.json" "results/liveness-${DATE}.json"
+            else
+              echo "::warning::dated file liveness-${DATE}.json missing (script wrote a different date?)"
+            fi
+          else
+            echo "::warning::liveness-latest.json missing, nothing to publish"
+          fi
           git config user.name "liveness-bot"
           git config user.email "liveness-bot@users.noreply.github.com"
           git add results/
           git diff --cached --quiet && echo "no changes" || git commit -m "liveness ${DATE} [skip ci]"
           git pull --rebase origin main
           git push
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: liveness-${{ github.run_id }}
+          path: liveness-*.json
+          if-no-files-found: warn
