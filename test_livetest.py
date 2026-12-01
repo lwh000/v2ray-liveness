@@ -621,6 +621,31 @@ def test_constants_and_docstring():
           and "up to 20 nodes" not in ld.__doc__)
     check("const/schema-version-1", ld.SCHEMA_VERSION == 1)
 
+# ------------------------------------------------- supply-chain hardening ---
+
+def test_build_cfg_listen_localhost():
+    node = ld.parse_uri("vless://11111111-2222-3333-4444-555555555555@127.0.0.1:1#t")
+    cfg = ld._build_cfg([(0, ld.BASE_PORT, node), (1, ld.BASE_PORT + 1, node)])
+    check("hardening/build-cfg-listen-localhost",
+          len(cfg["inbounds"]) == 2
+          and all(i.get("listen") == "127.0.0.1" for i in cfg["inbounds"]),
+          f"inbounds={cfg['inbounds']}")
+
+def test_batch_cfg_not_in_workspace():
+    src = open(os.path.join(HERE, "livetest_direct.py")).read()
+    check("hardening/batch-cfg-not-in-workspace",
+          'os.path.join(HERE, "batch-cfg.json")' not in src
+          and 'os.path.join(HERE, "xray-stderr.log")' not in src
+          and 'TemporaryDirectory(prefix="xray-cfg-")' in src)
+    check("hardening/single-node-listen-localhost",
+          src.count('"listen": "127.0.0.1"') == 2)
+    gi = open(os.path.join(HERE, ".gitignore")).read()
+    lines = [l for l in gi.splitlines() if l.strip() and not l.startswith("#")]
+    check("hardening/gitignore-root-anchored",
+          "/batch-cfg.json" in lines and "/xray-stderr.log" in lines
+          and "/liveness-*.json" in lines
+          and all(l.startswith("/") for l in lines))
+
 def main():
     for fn in [test_ss_three_forms, test_vmess_fragment_urlsafe,
                test_uri_list_comment_first_line, test_txt_suffix_clash,
@@ -633,7 +658,8 @@ def main():
                test_xray_early_exit_is_rig_error,
                test_curl_code_recorded_and_fast_fail,
                test_xray_test_real_binary, test_save_accounting_complete,
-               test_save_accounting_partial, test_constants_and_docstring]:
+               test_save_accounting_partial, test_constants_and_docstring,
+               test_build_cfg_listen_localhost, test_batch_cfg_not_in_workspace]:
         try:
             fn()
         except Exception as e:
