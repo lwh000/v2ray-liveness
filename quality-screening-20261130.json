@@ -1,0 +1,1572 @@
+{
+ "date": "2026-11-30",
+ "method": "metadata-only screening v2 (fixed vmess/ss parsing), NO per-node TCP probe, NO speed test. Score = 100 -30*dup_rate -40*junk_rate -size_penalty(0/8/15/25/35 by unique count tiers) -10 if <5 uniq +10*residential_share +5*tls_share +5 if dated source.",
+ "totals": {
+  "raw": 46758,
+  "global_unique_good": 17731
+ },
+ "ranking": [
+  {
+   "url": "https://sfdr.zaixianyouxi.dpdns.org/uploads/2026/11/20261129.txt",
+   "raw": 197,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 197,
+   "unique_nodes": 163,
+   "dup_rate": 0.173,
+   "unique_ips": 141,
+   "unique_hostnames": 8,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "CN",
+     89
+    ],
+    [
+     "US",
+     29
+    ],
+    [
+     "None",
+     6
+    ],
+    [
+     "GB",
+     6
+    ],
+    [
+     "RU",
+     4
+    ]
+   ],
+   "protocols": {
+    "ss": 98,
+    "vless": 61,
+    "trojan": 4
+   },
+   "tls_share": 0.252,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Alirewa/V2ray-Configs@main/sub1.txt",
+   "raw": 100,
+   "junk": 3,
+   "junk_rate": 0.03,
+   "junk_kinds": {
+    "famous-domain-server": 3
+   },
+   "good": 97,
+   "unique_nodes": 97,
+   "dup_rate": 0.0,
+   "unique_ips": 16,
+   "unique_hostnames": 70,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "US",
+     12
+    ],
+    [
+     "KR",
+     1
+    ],
+    [
+     "GB",
+     1
+    ],
+    [
+     "CH",
+     1
+    ],
+    [
+     "HN",
+     1
+    ]
+   ],
+   "protocols": {
+    "trojan": 46,
+    "vless": 51
+   },
+   "tls_share": 1.0,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://sunmiao4458.github.io/free-proxy-airport/clash.yaml",
+   "raw": 58,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 58,
+   "unique_nodes": 58,
+   "dup_rate": 0.0,
+   "unique_ips": 36,
+   "unique_hostnames": 21,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "US",
+     15
+    ],
+    [
+     "RU",
+     6
+    ],
+    [
+     "GB",
+     4
+    ],
+    [
+     "None",
+     3
+    ],
+    [
+     "CN",
+     2
+    ]
+   ],
+   "protocols": {
+    "hysteria2": 3,
+    "vmess": 4,
+    "vless": 38,
+    "ss": 13
+   },
+   "tls_share": 0.655,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/mihomo.yaml",
+   "raw": 39,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 39,
+   "unique_nodes": 39,
+   "dup_rate": 0.0,
+   "unique_ips": 35,
+   "unique_hostnames": 4,
+   "residential_ips": 2,
+   "res_share": 0.057,
+   "countries": [
+    [
+     "US",
+     16
+    ],
+    [
+     "GB",
+     9
+    ],
+    [
+     "RO",
+     4
+    ],
+    [
+     "FR",
+     2
+    ],
+    [
+     "AE",
+     1
+    ]
+   ],
+   "protocols": {
+    "vless": 6,
+    "ss": 8,
+    "anytls": 1,
+    "hysteria": 2,
+    "http": 16,
+    "socks5": 3,
+    "wireguard": 3
+   },
+   "tls_share": 0.564,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/zhuhaiuk/free-nodes@main/clash_config.yaml",
+   "raw": 32,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 32,
+   "unique_nodes": 32,
+   "dup_rate": 0.0,
+   "unique_ips": 26,
+   "unique_hostnames": 5,
+   "residential_ips": 1,
+   "res_share": 0.038,
+   "countries": [
+    [
+     "GB",
+     7
+    ],
+    [
+     "US",
+     6
+    ],
+    [
+     "DE",
+     2
+    ],
+    [
+     "RO",
+     1
+    ],
+    [
+     "TR",
+     1
+    ]
+   ],
+   "protocols": {
+    "http": 17,
+    "vless": 6,
+    "anytls": 3,
+    "socks5": 6
+   },
+   "tls_share": 0.719,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://node.nodefree.me/2026/11/20261129.yaml",
+   "raw": 21,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 21,
+   "unique_nodes": 21,
+   "dup_rate": 0.0,
+   "unique_ips": 17,
+   "unique_hostnames": 4,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "US",
+     6
+    ],
+    [
+     "NL",
+     2
+    ],
+    [
+     "HK",
+     1
+    ],
+    [
+     "AL",
+     1
+    ],
+    [
+     "CN",
+     1
+    ]
+   ],
+   "protocols": {
+    "vless": 19,
+    "vmess": 2
+   },
+   "tls_share": 0.857,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://node.nodefree.me/2026/11/20261130.yaml",
+   "raw": 21,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 21,
+   "unique_nodes": 21,
+   "dup_rate": 0.0,
+   "unique_ips": 17,
+   "unique_hostnames": 4,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "US",
+     6
+    ],
+    [
+     "NL",
+     2
+    ],
+    [
+     "HK",
+     1
+    ],
+    [
+     "AL",
+     1
+    ],
+    [
+     "CN",
+     1
+    ]
+   ],
+   "protocols": {
+    "vless": 19,
+    "vmess": 2
+   },
+   "tls_share": 0.857,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/ripaojiedian/freenode@main/clash",
+   "raw": 19,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 19,
+   "unique_nodes": 19,
+   "dup_rate": 0.0,
+   "unique_ips": 15,
+   "unique_hostnames": 4,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "SG",
+     11
+    ],
+    [
+     "US",
+     2
+    ],
+    [
+     "HK",
+     1
+    ],
+    [
+     "CA",
+     1
+    ]
+   ],
+   "protocols": {
+    "ss": 2,
+    "anytls": 4,
+    "vless": 13
+   },
+   "tls_share": 0.684,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://node.nodefree.me/2026/11/20261129.txt",
+   "raw": 22,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 22,
+   "unique_nodes": 22,
+   "dup_rate": 0.0,
+   "unique_ips": 18,
+   "unique_hostnames": 4,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "US",
+     7
+    ],
+    [
+     "NL",
+     2
+    ],
+    [
+     "HK",
+     1
+    ],
+    [
+     "AL",
+     1
+    ],
+    [
+     "CN",
+     1
+    ]
+   ],
+   "protocols": {
+    "vless": 20,
+    "vmess": 2
+   },
+   "tls_share": 0.864,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/all.yaml",
+   "raw": 39,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 39,
+   "unique_nodes": 39,
+   "dup_rate": 0.0,
+   "unique_ips": 35,
+   "unique_hostnames": 4,
+   "residential_ips": 2,
+   "res_share": 0.057,
+   "countries": [
+    [
+     "US",
+     16
+    ],
+    [
+     "GB",
+     9
+    ],
+    [
+     "RO",
+     4
+    ],
+    [
+     "FR",
+     2
+    ],
+    [
+     "AE",
+     1
+    ]
+   ],
+   "protocols": {
+    "vless": 6,
+    "ss": 8,
+    "anytls": 1,
+    "hysteria": 2,
+    "http": 16,
+    "socks5": 3,
+    "wireguard": 3
+   },
+   "tls_share": 0.59,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/base64.txt",
+   "raw": 17,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 17,
+   "unique_nodes": 17,
+   "dup_rate": 0.0,
+   "unique_ips": 14,
+   "unique_hostnames": 3,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "US",
+     9
+    ],
+    [
+     "FR",
+     2
+    ],
+    [
+     "AE",
+     1
+    ],
+    [
+     "None",
+     1
+    ],
+    [
+     "RU",
+     1
+    ]
+   ],
+   "protocols": {
+    "vless": 6,
+    "ss": 8,
+    "anytls": 1,
+    "hysteria": 2
+   },
+   "tls_share": 0.412,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/zhuhaiuk/free-nodes@main/nodes.txt",
+   "raw": 8,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 8,
+   "unique_nodes": 8,
+   "dup_rate": 0.0,
+   "unique_ips": 5,
+   "unique_hostnames": 3,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "SG",
+     2
+    ],
+    [
+     "US",
+     2
+    ],
+    [
+     "TR",
+     1
+    ]
+   ],
+   "protocols": {
+    "ss": 2,
+    "vless": 6
+   },
+   "tls_share": 0.75,
+   "score": 100,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/peasoft/NoMoreWalls@master/list.meta.yml",
+   "raw": 300,
+   "junk": 10,
+   "junk_rate": 0.033,
+   "junk_kinds": {
+    "private/decoy-ip": 10
+   },
+   "good": 290,
+   "unique_nodes": 280,
+   "dup_rate": 0.034,
+   "unique_ips": 197,
+   "unique_hostnames": 67,
+   "residential_ips": 3,
+   "res_share": 0.015,
+   "countries": [
+    [
+     "US",
+     66
+    ],
+    [
+     "GB",
+     34
+    ],
+    [
+     "RU",
+     21
+    ],
+    [
+     "FR",
+     15
+    ],
+    [
+     "NL",
+     11
+    ]
+   ],
+   "protocols": {
+    "hysteria": 1,
+    "hysteria2": 56,
+    "vless": 86,
+    "ss": 80,
+    "trojan": 13,
+    "anytls": 7,
+    "http": 30,
+    "socks5": 3,
+    "wireguard": 3,
+    "vmess": 1
+   },
+   "tls_share": 0.361,
+   "score": 99.6,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/mahdibland/ShadowsocksAggregator@master/Eternity.yml",
+   "raw": 201,
+   "junk": 1,
+   "junk_rate": 0.005,
+   "junk_kinds": {
+    "famous-domain-server": 1
+   },
+   "good": 200,
+   "unique_nodes": 194,
+   "dup_rate": 0.03,
+   "unique_ips": 174,
+   "unique_hostnames": 6,
+   "residential_ips": 1,
+   "res_share": 0.006,
+   "countries": [
+    [
+     "US",
+     69
+    ],
+    [
+     "NL",
+     44
+    ],
+    [
+     "GB",
+     25
+    ],
+    [
+     "FR",
+     17
+    ],
+    [
+     "RO",
+     4
+    ]
+   ],
+   "protocols": {
+    "ss": 170,
+    "vmess": 20,
+    "trojan": 4
+   },
+   "tls_share": 0.067,
+   "score": 99.3,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/mahdibland/ShadowsocksAggregator@master/Eternity.txt",
+   "raw": 200,
+   "junk": 2,
+   "junk_rate": 0.01,
+   "junk_kinds": {
+    "bad-port": 1,
+    "famous-domain-server": 1
+   },
+   "good": 198,
+   "unique_nodes": 193,
+   "dup_rate": 0.025,
+   "unique_ips": 173,
+   "unique_hostnames": 6,
+   "residential_ips": 1,
+   "res_share": 0.006,
+   "countries": [
+    [
+     "US",
+     68
+    ],
+    [
+     "NL",
+     44
+    ],
+    [
+     "GB",
+     25
+    ],
+    [
+     "FR",
+     17
+    ],
+    [
+     "RO",
+     4
+    ]
+   ],
+   "protocols": {
+    "ss": 170,
+    "vmess": 19,
+    "trojan": 4
+   },
+   "tls_share": 0.083,
+   "score": 99.3,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/peasoft/NoMoreWalls@master/list.txt",
+   "raw": 311,
+   "junk": 12,
+   "junk_rate": 0.039,
+   "junk_kinds": {
+    "private/decoy-ip": 10,
+    "bad-port": 2
+   },
+   "good": 299,
+   "unique_nodes": 286,
+   "dup_rate": 0.043,
+   "unique_ips": 214,
+   "unique_hostnames": 53,
+   "residential_ips": 2,
+   "res_share": 0.009,
+   "countries": [
+    [
+     "US",
+     71
+    ],
+    [
+     "GB",
+     27
+    ],
+    [
+     "RU",
+     23
+    ],
+    [
+     "SG",
+     14
+    ],
+    [
+     "FR",
+     14
+    ]
+   ],
+   "protocols": {
+    "hysteria2": 54,
+    "vless": 127,
+    "ss": 81,
+    "trojan": 18,
+    "vmess": 2,
+    "anytls": 4
+   },
+   "tls_share": 0.353,
+   "score": 99.0,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/free18/v2ray@main/c.yaml",
+   "raw": 353,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 353,
+   "unique_nodes": 283,
+   "dup_rate": 0.198,
+   "unique_ips": 224,
+   "unique_hostnames": 54,
+   "residential_ips": 2,
+   "res_share": 0.009,
+   "countries": [
+    [
+     "US",
+     51
+    ],
+    [
+     "GB",
+     38
+    ],
+    [
+     "CN",
+     28
+    ],
+    [
+     "RU",
+     26
+    ],
+    [
+     "None",
+     19
+    ]
+   ],
+   "protocols": {
+    "vless": 175,
+    "trojan": 7,
+    "vmess": 24,
+    "ss": 77
+   },
+   "tls_share": 0.654,
+   "score": 97.4,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/free-nodes/v2rayfree@main/sub",
+   "raw": 29,
+   "junk": 0,
+   "junk_rate": 0.0,
+   "junk_kinds": {},
+   "good": 29,
+   "unique_nodes": 24,
+   "dup_rate": 0.172,
+   "unique_ips": 21,
+   "unique_hostnames": 3,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "US",
+     15
+    ],
+    [
+     "CA",
+     1
+    ],
+    [
+     "EE",
+     1
+    ],
+    [
+     "AE",
+     1
+    ],
+    [
+     "CN",
+     1
+    ]
+   ],
+   "protocols": {
+    "vless": 11,
+    "ss": 13
+   },
+   "tls_share": 0.458,
+   "score": 97.1,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Alirewa/V2ray-Configs@main/sub2.txt",
+   "raw": 100,
+   "junk": 30,
+   "junk_rate": 0.3,
+   "junk_kinds": {
+    "famous-domain-server": 30
+   },
+   "good": 70,
+   "unique_nodes": 70,
+   "dup_rate": 0.0,
+   "unique_ips": 40,
+   "unique_hostnames": 24,
+   "residential_ips": 5,
+   "res_share": 0.125,
+   "countries": [
+    [
+     "US",
+     18
+    ],
+    [
+     "FR",
+     7
+    ],
+    [
+     "HK",
+     5
+    ],
+    [
+     "None",
+     2
+    ],
+    [
+     "MO",
+     2
+    ]
+   ],
+   "protocols": {
+    "trojan": 54,
+    "vless": 16
+   },
+   "tls_share": 1.0,
+   "score": 94.2,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/ermaozi/get_subscribe@main/subscribe/v2ray.txt",
+   "raw": 397,
+   "junk": 12,
+   "junk_rate": 0.03,
+   "junk_kinds": {
+    "private/decoy-ip": 10,
+    "bad-port": 2
+   },
+   "good": 385,
+   "unique_nodes": 345,
+   "dup_rate": 0.104,
+   "unique_ips": 235,
+   "unique_hostnames": 86,
+   "residential_ips": 2,
+   "res_share": 0.009,
+   "countries": [
+    [
+     "US",
+     78
+    ],
+    [
+     "RU",
+     29
+    ],
+    [
+     "GB",
+     28
+    ],
+    [
+     "SG",
+     15
+    ],
+    [
+     "FR",
+     15
+    ]
+   ],
+   "protocols": {
+    "hysteria": 5,
+    "anytls": 7,
+    "hysteria2": 56,
+    "vmess": 7,
+    "ss": 82,
+    "vless": 167,
+    "trojan": 21
+   },
+   "tls_share": 0.455,
+   "score": 90.0,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/ermaozi/get_subscribe@main/subscribe/clash.yml",
+   "raw": 348,
+   "junk": 10,
+   "junk_rate": 0.029,
+   "junk_kinds": {
+    "private/decoy-ip": 10
+   },
+   "good": 338,
+   "unique_nodes": 304,
+   "dup_rate": 0.101,
+   "unique_ips": 218,
+   "unique_hostnames": 66,
+   "residential_ips": 2,
+   "res_share": 0.009,
+   "countries": [
+    [
+     "US",
+     81
+    ],
+    [
+     "GB",
+     37
+    ],
+    [
+     "RU",
+     21
+    ],
+    [
+     "FR",
+     14
+    ],
+    [
+     "NL",
+     12
+    ]
+   ],
+   "protocols": {
+    "hysteria": 6,
+    "anytls": 8,
+    "hysteria2": 57,
+    "vmess": 8,
+    "ss": 79,
+    "vless": 97,
+    "trojan": 13,
+    "http": 30,
+    "socks5": 3,
+    "wireguard": 3
+   },
+   "tls_share": 0.408,
+   "score": 89.9,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/free18/v2ray@main/v.txt",
+   "raw": 378,
+   "junk": 2,
+   "junk_rate": 0.005,
+   "junk_kinds": {
+    "famous-domain-server": 2
+   },
+   "good": 376,
+   "unique_nodes": 181,
+   "dup_rate": 0.519,
+   "unique_ips": 141,
+   "unique_hostnames": 37,
+   "residential_ips": 0,
+   "res_share": 0.0,
+   "countries": [
+    [
+     "US",
+     38
+    ],
+    [
+     "GB",
+     33
+    ],
+    [
+     "CN",
+     27
+    ],
+    [
+     "RU",
+     11
+    ],
+    [
+     "None",
+     8
+    ]
+   ],
+   "protocols": {
+    "vmess": 12,
+    "vless": 101,
+    "trojan": 4,
+    "anytls": 5,
+    "ss": 58,
+    "hysteria2": 1
+   },
+   "tls_share": 0.575,
+   "score": 87.1,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Barabama/FreeNodes@main/nodes/clashmeta.yaml",
+   "raw": 881,
+   "junk": 3,
+   "junk_rate": 0.003,
+   "junk_kinds": {
+    "famous-domain-server": 3
+   },
+   "good": 878,
+   "unique_nodes": 745,
+   "dup_rate": 0.151,
+   "unique_ips": 579,
+   "unique_hostnames": 72,
+   "residential_ips": 14,
+   "res_share": 0.024,
+   "countries": [
+    [
+     "US",
+     180
+    ],
+    [
+     "CN",
+     93
+    ],
+    [
+     "GB",
+     79
+    ],
+    [
+     "NL",
+     45
+    ],
+    [
+     "RO",
+     34
+    ]
+   ],
+   "protocols": {
+    "anytls": 4,
+    "vless": 213,
+    "ss": 268,
+    "trojan": 40,
+    "vmess": 41,
+    "http": 170,
+    "socks5": 9
+   },
+   "tls_share": 0.49,
+   "score": 83.0,
+   "grade": "A",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/anaer/Sub@main/clash.yaml",
+   "raw": 2118,
+   "junk": 20,
+   "junk_rate": 0.009,
+   "junk_kinds": {
+    "famous-domain-server": 9,
+    "private/decoy-ip": 10,
+    "bad-port": 1
+   },
+   "good": 2098,
+   "unique_nodes": 2098,
+   "dup_rate": 0.0,
+   "unique_ips": 1622,
+   "unique_hostnames": 300,
+   "residential_ips": 33,
+   "res_share": 0.02,
+   "countries": [
+    [
+     "US",
+     936
+    ],
+    [
+     "FR",
+     92
+    ],
+    [
+     "DE",
+     76
+    ],
+    [
+     "None",
+     71
+    ],
+    [
+     "CN",
+     65
+    ]
+   ],
+   "protocols": {
+    "vmess": 908,
+    "vless": 856,
+    "trojan": 333,
+    "ss": 1
+   },
+   "tls_share": 0.649,
+   "score": 78.1,
+   "grade": "B",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/singbox.json",
+   "raw": 1754,
+   "junk": 4,
+   "junk_rate": 0.002,
+   "junk_kinds": {
+    "famous-domain-server": 4
+   },
+   "good": 1750,
+   "unique_nodes": 565,
+   "dup_rate": 0.677,
+   "unique_ips": 464,
+   "unique_hostnames": 56,
+   "residential_ips": 5,
+   "res_share": 0.011,
+   "countries": [
+    [
+     "US",
+     231
+    ],
+    [
+     "NL",
+     61
+    ],
+    [
+     "GB",
+     53
+    ],
+    [
+     "FR",
+     31
+    ],
+    [
+     "CA",
+     11
+    ]
+   ],
+   "protocols": {
+    "hysteria2": 42,
+    "shadowsocks": 134,
+    "trojan": 110,
+    "vless": 252,
+    "vmess": 25,
+    "tuic": 2
+   },
+   "tls_share": 0.673,
+   "score": 68.1,
+   "grade": "B",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/v2ray-base64.txt",
+   "raw": 1751,
+   "junk": 4,
+   "junk_rate": 0.002,
+   "junk_kinds": {
+    "famous-domain-server": 4
+   },
+   "good": 1747,
+   "unique_nodes": 563,
+   "dup_rate": 0.678,
+   "unique_ips": 464,
+   "unique_hostnames": 56,
+   "residential_ips": 5,
+   "res_share": 0.011,
+   "countries": [
+    [
+     "US",
+     231
+    ],
+    [
+     "NL",
+     61
+    ],
+    [
+     "GB",
+     53
+    ],
+    [
+     "FR",
+     31
+    ],
+    [
+     "CA",
+     11
+    ]
+   ],
+   "protocols": {
+    "hysteria2": 42,
+    "ss": 134,
+    "trojan": 110,
+    "vless": 252,
+    "vmess": 25
+   },
+   "tls_share": 0.401,
+   "score": 66.7,
+   "grade": "B",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/clash.yaml",
+   "raw": 1751,
+   "junk": 4,
+   "junk_rate": 0.002,
+   "junk_kinds": {
+    "famous-domain-server": 4
+   },
+   "good": 1747,
+   "unique_nodes": 563,
+   "dup_rate": 0.678,
+   "unique_ips": 464,
+   "unique_hostnames": 56,
+   "residential_ips": 5,
+   "res_share": 0.011,
+   "countries": [
+    [
+     "US",
+     231
+    ],
+    [
+     "NL",
+     61
+    ],
+    [
+     "GB",
+     53
+    ],
+    [
+     "FR",
+     31
+    ],
+    [
+     "CA",
+     11
+    ]
+   ],
+   "protocols": {
+    "hysteria2": 42,
+    "ss": 134,
+    "trojan": 110,
+    "vless": 252,
+    "vmess": 25
+   },
+   "tls_share": 0.401,
+   "score": 66.7,
+   "grade": "B",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://clashnodefree.com/sub/shadowrocket.txt",
+   "raw": 4053,
+   "junk": 65,
+   "junk_rate": 0.016,
+   "junk_kinds": {
+    "bad-port": 57,
+    "famous-domain-server": 8
+   },
+   "good": 3988,
+   "unique_nodes": 3988,
+   "dup_rate": 0.0,
+   "unique_ips": 2225,
+   "unique_hostnames": 276,
+   "residential_ips": 77,
+   "res_share": 0.035,
+   "countries": [
+    [
+     "US",
+     1295
+    ],
+    [
+     "FR",
+     155
+    ],
+    [
+     "None",
+     135
+    ],
+    [
+     "CN",
+     103
+    ],
+    [
+     "GB",
+     68
+    ]
+   ],
+   "protocols": {
+    "ss": 1875,
+    "vmess": 1439,
+    "trojan": 674
+   },
+   "tls_share": 0.363,
+   "score": 66.5,
+   "grade": "B",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/mahdibland/V2RayAggregator@master/sub/sub_merge.txt",
+   "raw": 4408,
+   "junk": 79,
+   "junk_rate": 0.018,
+   "junk_kinds": {
+    "bad-port": 60,
+    "famous-domain-server": 18,
+    "unparseable": 1
+   },
+   "good": 4329,
+   "unique_nodes": 4081,
+   "dup_rate": 0.057,
+   "unique_ips": 2226,
+   "unique_hostnames": 275,
+   "residential_ips": 77,
+   "res_share": 0.035,
+   "countries": [
+    [
+     "US",
+     1292
+    ],
+    [
+     "FR",
+     156
+    ],
+    [
+     "None",
+     136
+    ],
+    [
+     "CN",
+     106
+    ],
+    [
+     "GB",
+     67
+    ]
+   ],
+   "protocols": {
+    "ss": 1872,
+    "vmess": 1523,
+    "trojan": 686
+   },
+   "tls_share": 0.373,
+   "score": 64.8,
+   "grade": "C",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/all/configs.txt",
+   "raw": 10016,
+   "junk": 117,
+   "junk_rate": 0.012,
+   "junk_kinds": {
+    "bad-port": 15,
+    "private/decoy-ip": 15,
+    "fake-placeholder": 18,
+    "unparseable": 11,
+    "famous-domain-server": 58
+   },
+   "good": 9899,
+   "unique_nodes": 8131,
+   "dup_rate": 0.179,
+   "unique_ips": 4025,
+   "unique_hostnames": 2007,
+   "residential_ips": 38,
+   "res_share": 0.009,
+   "countries": [
+    [
+     "US",
+     1595
+    ],
+    [
+     "GB",
+     361
+    ],
+    [
+     "RU",
+     250
+    ],
+    [
+     "DE",
+     249
+    ],
+    [
+     "FR",
+     205
+    ]
+   ],
+   "protocols": {
+    "hysteria2": 138,
+    "ss": 730,
+    "trojan": 289,
+    "vless": 3348,
+    "vmess": 3626
+   },
+   "tls_share": 0.483,
+   "score": 61.7,
+   "grade": "C",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/all/clash.yaml",
+   "raw": 9990,
+   "junk": 81,
+   "junk_rate": 0.008,
+   "junk_kinds": {
+    "private/decoy-ip": 3,
+    "fake-placeholder": 18,
+    "famous-domain-server": 60
+   },
+   "good": 9909,
+   "unique_nodes": 8134,
+   "dup_rate": 0.179,
+   "unique_ips": 4027,
+   "unique_hostnames": 2005,
+   "residential_ips": 40,
+   "res_share": 0.01,
+   "countries": [
+    [
+     "US",
+     1593
+    ],
+    [
+     "GB",
+     362
+    ],
+    [
+     "RU",
+     250
+    ],
+    [
+     "DE",
+     250
+    ],
+    [
+     "CN",
+     207
+    ]
+   ],
+   "protocols": {
+    "hysteria2": 138,
+    "ss": 735,
+    "trojan": 296,
+    "vless": 3341,
+    "vmess": 3624
+   },
+   "tls_share": 0.462,
+   "score": 61.7,
+   "grade": "C",
+   "yaml_failed": false
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/xiaoji235/airport-free/v2ray.txt",
+   "raw": 6845,
+   "junk": 140,
+   "junk_rate": 0.02,
+   "junk_kinds": {
+    "famous-domain-server": 46,
+    "bad-port": 16,
+    "unparseable": 78
+   },
+   "good": 6705,
+   "unique_nodes": 5346,
+   "dup_rate": 0.203,
+   "unique_ips": 2719,
+   "unique_hostnames": 867,
+   "residential_ips": 41,
+   "res_share": 0.015,
+   "countries": [
+    [
+     "US",
+     1630
+    ],
+    [
+     "GB",
+     196
+    ],
+    [
+     "NL",
+     117
+    ],
+    [
+     "FR",
+     89
+    ],
+    [
+     "RU",
+     77
+    ]
+   ],
+   "protocols": {
+    "vless": 3816,
+    "trojan": 254,
+    "ss": 796,
+    "vmess": 330,
+    "hysteria2": 137,
+    "anytls": 9,
+    "hysteria": 3,
+    "tuic": 1
+   },
+   "tls_share": 0.486,
+   "score": 60.7,
+   "grade": "C",
+   "yaml_failed": false
+  }
+ ],
+ "excluded": [
+  "https://cdn.jsdelivr.net/gh/mfuu/FreeProxies@master/sub.yaml",
+  "https://cdn.jsdelivr.net/gh/dalazhi/v2ray@main/dalazhi.yaml"
+ ],
+ "user_tested_20261130_evening": {
+  "client": "Karing (url-test)",
+  "results": [
+   {
+    "url": "https://cdn.jsdelivr.net/gh/Alirewa/V2ray-Configs@main/sub1.txt",
+    "alive": "0%"
+   },
+   {
+    "url": "https://sunmiao4458.github.io/free-proxy-airport/clash.yaml",
+    "alive": "~50%"
+   },
+   {
+    "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/mihomo.yaml",
+    "alive": "100%"
+   },
+   {
+    "url": "https://node.nodefree.me/2026/11/20261130.yaml",
+    "alive": "0%"
+   },
+   {
+    "url": "https://cdn.jsdelivr.net/gh/ripaojiedian/freenode@main/clash",
+    "alive": "100%"
+   }
+  ],
+  "note": "metadata A-grade does not predict liveness: sub1 (A 100) and nodefree-20261130 (A 100) both 0%; small lists shaoyouvip (39) and ripaojiedian (19) 100% alive"
+ }
+}
