@@ -1,0 +1,6 @@
+# Runtime / generated artifacts of the liveness sweep. Anchored to the
+# repo root (leading slash) so results/liveness-*.json stays committable.
+/batch-cfg.json
+/xray-stderr.log
+/xray
+/liveness-*.json
