@@ -1,0 +1,79 @@
+name: purity
+
+# IP purity check (four-dimension selection: liveness / speed /
+# residential / IP purity). For every subscription, all unique
+# public IPs in the file are looked up in ip-api.com/batch
+# (status,countryCode,isp,as,hosting,proxy,mobile,query; batches
+# of <= 100, throttled to the free tier) and classified:
+# clean = success + hosting=false + proxy=false (+ not on the
+# Spamhaus DNSBL when enabled), suspect = hosting/proxy/DNSBL hit,
+# unknown = lookup failed. ip_purity_score = 100 * clean /
+# (clean + suspect); unknown never enters the denominator. This
+# job only queries an IP database — it never dials a node and
+# never probes a port. DNSBL is OFF by default (one DNS query per
+# IP at ~17k-IP scale); enable it by adding --dnsbl to the run
+# step. Output: results/purity-latest.json (+ dated copy),
+# consumed by the panel via jsDelivr. A partial or error run
+# still writes the file, and Publish runs even on failure.
+on:
+  push:
+    paths:
+      - '.github/workflows/purity.yml'
+      - 'purity.py'
+      - 'livetest_direct.py'
+      - 'quality-screening-20261130.json'
+  workflow_dispatch:
+  schedule:
+    - cron: '15 19 * * *'  # 03:15 CST daily
+
+concurrency:
+  group: purity
+  cancel-in-progress: false
+
+jobs:
+  purity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install deps
+        run: pip install --quiet "pyyaml==6.0.4"
+
+      - name: Purity check
+        run: python3 purity.py --liveness=results/liveness-latest.json
+
+      - name: Publish results
+        if: always()
+        run: |
+          mkdir -p results
+          DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
+          if [ -f purity-latest.json ]; then
+            python3 -c "import json; d=json.load(open('purity-latest.json')); assert d.get('status') in ('ok','partial','error'), d.get('status'); print('status:', d.get('status'), 'complete:', d.get('complete'), 'sweep_id:', d.get('sweep_id'), 'results:', len(d.get('results', [])))"
+            cp purity-latest.json results/purity-latest.json
+            if [ -f "purity-${DATE}.json" ]; then
+              cp "purity-${DATE}.json" "results/purity-${DATE}.json"
+            else
+              echo "::warning::dated file purity-${DATE}.json missing (script wrote a different date?)"
+            fi
+          else
+            echo "::warning::purity-latest.json missing, nothing to publish"
+          fi
+          git config user.name "liveness-bot"
+          git config user.email "liveness-bot@users.noreply.github.com"
+          git add results/
+          git diff --cached --quiet && echo "no changes" || git commit -m "purity ${DATE} [skip ci]"
+          git pull --rebase origin main
+          git push
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: purity-${{ github.run_id }}
+          path: purity-*.json
+          if-no-files-found: warn
