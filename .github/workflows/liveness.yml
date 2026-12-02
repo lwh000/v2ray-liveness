@@ -17,9 +17,6 @@ on:
   schedule:
     - cron: '30 17 * * *'  # 01:30 CST daily
 
-permissions:
-  contents: write
-
 concurrency:
   group: liveness
   cancel-in-progress: false
@@ -28,20 +25,25 @@ jobs:
   sweep:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: write
     env:
       TZ: Asia/Shanghai
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install xray
         run: |
-          curl -sL --max-time 120 https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-linux-64.zip -o /tmp/xray.zip
+          curl -fsSL --max-time 120 https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-linux-64.zip -o /tmp/xray.zip
+          curl -fsSL --max-time 60 https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-linux-64.zip.dgst -o /tmp/xray.zip.dgst
+          EXPECTED=$(grep '^SHA2-256=' /tmp/xray.zip.dgst | cut -d' ' -f2)
+          echo "$EXPECTED  /tmp/xray.zip" | sha256sum -c -
           unzip -o -q /tmp/xray.zip xray -d .
           chmod +x xray
           ./xray version
 
       - name: Install deps
-        run: pip install --quiet pyyaml
+        run: pip install --quiet "pyyaml==6.0.4"
 
       - name: Sweep
         run: python3 livetest_direct.py sweep
@@ -97,7 +99,7 @@ jobs:
 
       - name: Upload results artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: liveness-${{ github.run_id }}
           path: liveness-*.json
