@@ -48,8 +48,16 @@ appears twice in one file counts once, so the identity below holds exactly):
   skipped     = distinct testable keys with no verdict yet (partial only)
   rig_error   = keys whose batch failed at the tool level (xray died,
                 fast-fail); NOT counted in tested / alive_rate
+  latency_ms  = {median, p90, min, max, n} over the ALIVE nodes' curl
+                generate_204 dial ms only (no download test; a dead
+                node's ms is a timeout, not a latency, so it is
+                excluded; all null + n 0 when no alive node)
+  egress      = {sampled, residential, hosting, countries} from at most
+                5 alive nodes per subscription queried once via
+                ip-api.com/json through the node (hosting==false counts
+                residential; a failed query is not counted in sampled)
 """
-import base64, json, os, re, socket, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import base64, json, math, os, re, socket, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -60,6 +68,21 @@ BASE_PORT = 12000
 BATCH = 200
 TEST_URL = "http://www.gstatic.com/generate_204"
 CURL_TIMEOUT = 8
+# Egress-IP sampling (best-effort, never affects the sweep verdict).
+# Per subscription at most EGRESS_SAMPLE_PER_SUB alive nodes are queried
+# once via ip-api.com/json THROUGH the node (same xray + curl shape as
+# the 204 probe). ip-api free tier is ~45 req/min, so requests are
+# sequential with >= EGRESS_THROTTLE_S between starts; the whole phase
+# is capped at EGRESS_BUDGET_S wall-clock and only starts when at least
+# EGRESS_MIN_REMAINING_S of the internal deadline is left, so the sweep
+# can never be pushed past DEADLINE_MINUTES by sampling.
+EGRESS_IP_API_URL = "http://ip-api.com/json"
+EGRESS_SAMPLE_PER_SUB = 5
+EGRESS_MAX_REQUESTS = 160
+EGRESS_THROTTLE_S = 1.5
+EGRESS_TIMEOUT = 8
+EGRESS_BUDGET_S = 360
+EGRESS_MIN_REMAINING_S = 600
 QUALITY_JSON = os.path.join(HERE, "quality-screening-20261130.json")
 SCHEMA_VERSION = 1
 # Internal sweep deadline (minutes). At the deadline the batch loop breaks
@@ -823,6 +846,186 @@ def test_batch(nodes):
         results = r1 + r2
     return results
 
+# ---------------------------------------------------------------------------
+# latency aggregation + egress-IP sampling (panel-facing fields)
+# ---------------------------------------------------------------------------
+
+def aggregate_latency(ms_list):
+    """median/p90/min/max/n over one subscription's ALIVE nodes' 204 dial
+    ms. Dead nodes' ms is excluded (a timeout is not a latency). No alive
+    nodes -> all null, n 0. p90 is nearest-rank; median is the standard
+    middle (mean of the two middles for even n), truncated to int."""
+    vals = sorted(int(m) for m in (ms_list or [])
+                  if isinstance(m, (int, float)) and m is not None)
+    if not vals:
+        return {"median": None, "p90": None, "min": None, "max": None, "n": 0}
+    n = len(vals)
+    med = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) // 2
+    p90 = vals[min(n - 1, math.ceil(0.9 * n) - 1)]
+    return {"median": med, "p90": p90, "min": vals[0], "max": vals[-1], "n": n}
+
+def _empty_egress():
+    return {"sampled": 0, "residential": 0, "hosting": 0, "countries": []}
+
+def aggregate_egress(samples):
+    """samples: per-node ip-api results that SUCCEEDED (failed queries are
+    dropped by the caller and never counted in sampled). residential =
+    hosting==false; hosting = hosting==true; countries is [[cc, n], ...]
+    ranked by count desc, then cc asc."""
+    residential = hosting = 0
+    countries = {}
+    for s in samples:
+        if s.get("hosting") is True:
+            hosting += 1
+        elif s.get("hosting") is False:
+            residential += 1
+        cc = (s.get("country") or "").strip().upper()
+        if cc:
+            countries[cc] = countries.get(cc, 0) + 1
+    ranked = sorted(countries.items(), key=lambda kv: (-kv[1], kv[0]))
+    return {"sampled": len(samples), "residential": residential,
+            "hosting": hosting, "countries": [[cc, n] for cc, n in ranked]}
+
+def probe_egress_batch(nodes):
+    """Query ip-api.com/json once per node THROUGH that node (same xray +
+    curl shape as the 204 probe, but sequential with >= EGRESS_THROTTLE_S
+    between request starts). Returns a list aligned with `nodes`:
+    {"node", "ok", "hosting", "country", "as", "org"} — ok False on any
+    failure (timeout, non-200, bad JSON, status != success). Stops early
+    when EGRESS_BUDGET_S wall-clock is spent; the rest come back not-ok.
+    Best-effort: never raises, never affects the sweep verdict."""
+    started = time.monotonic()
+    failed = [{"node": n, "ok": False, "hosting": None, "country": "",
+               "as": "", "org": ""} for n in nodes]
+    try:
+        idx_map = []
+        for i, n in enumerate(nodes):
+            try:
+                ob = to_outbound(n, f"n{i}")
+            except Exception:
+                ob = None
+            if ob is None:
+                continue
+            idx_map.append((i, BASE_PORT + i, n))
+        if not idx_map:
+            return failed
+        with tempfile.TemporaryDirectory(prefix="xray-cfg-") as tmpdir:
+            cfg_path = os.path.join(tmpdir, "batch-cfg.json")
+            cfg = _build_cfg(idx_map)
+            with open(cfg_path, "w") as f:
+                json.dump(cfg, f)
+            ok, _ = _xray_config_test(cfg_path)
+            if not ok:
+                return failed
+            err_f = open(os.path.join(tmpdir, "xray-stderr.log"), "w")
+            try:
+                try:
+                    proc = subprocess.Popen([XRAY, "run", "-config", cfg_path],
+                                            stdout=subprocess.DEVNULL, stderr=err_f)
+                except Exception:
+                    return failed
+                results = {}
+                try:
+                    ready_port = idx_map[0][1]
+                    ready = False
+                    for _ in range(30):
+                        if proc.poll() is not None:
+                            break
+                        try:
+                            s = socket.create_connection(("127.0.0.1", ready_port), timeout=0.5)
+                            s.close()
+                            ready = True
+                            break
+                        except OSError:
+                            time.sleep(0.1)
+                    if ready:
+                        for i, port, n in idx_map:
+                            if time.monotonic() - started > EGRESS_BUDGET_S:
+                                break
+                            if proc.poll() is not None:
+                                break
+                            t0 = time.monotonic()
+                            rec = {"node": n, "ok": False, "hosting": None,
+                                   "country": "", "as": "", "org": ""}
+                            try:
+                                r = subprocess.run(
+                                    ["curl", "-s", "--socks5-hostname",
+                                     f"127.0.0.1:{port}", "--max-time",
+                                     str(EGRESS_TIMEOUT), EGRESS_IP_API_URL],
+                                    capture_output=True, text=True,
+                                    timeout=EGRESS_TIMEOUT + 5)
+                                doc = json.loads(r.stdout or "")
+                                if (r.returncode == 0 and isinstance(doc, dict)
+                                        and doc.get("status") == "success"):
+                                    rec = {"node": n, "ok": True,
+                                           "hosting": doc.get("hosting"),
+                                           "country": doc.get("countryCode") or "",
+                                           "as": doc.get("as") or "",
+                                           "org": doc.get("org") or ""}
+                            except Exception:
+                                pass
+                            results[i] = rec
+                            dt = time.monotonic() - t0
+                            if dt < EGRESS_THROTTLE_S:
+                                time.sleep(EGRESS_THROTTLE_S - dt)
+                finally:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except Exception:
+                        proc.kill()
+                out = []
+                for i, n in enumerate(nodes):
+                    out.append(results.get(i, failed[i]))
+                return out
+            finally:
+                try:
+                    err_f.close()
+                except Exception:
+                    pass
+    except Exception:
+        return failed
+
+def sample_egress(subs, all_nodes, verdicts):
+    """Per subscription, sample up to EGRESS_SAMPLE_PER_SUB alive nodes
+    (evenly spaced via spread_sample) and query each one's egress IP
+    once. Total requests are capped at EGRESS_MAX_REQUESTS (the per-sub
+    sample shrinks if there are too many subscriptions). Returns
+    {url: egress-dict}; a subscription with no alive nodes gets an empty
+    egress. Never raises; any failure yields empty egress for that sub."""
+    out = {}
+    try:
+        jobs = []
+        for entry, url, skeys, *_rest in subs:
+            alive_nodes = [all_nodes[k] for k in skeys
+                           if verdicts.get(k, {}).get("alive") is True]
+            if not alive_nodes:
+                out[url] = _empty_egress()
+                continue
+            jobs.append((url, alive_nodes))
+        if not jobs:
+            return out
+        per_sub = min(EGRESS_SAMPLE_PER_SUB,
+                      max(1, EGRESS_MAX_REQUESTS // len(jobs)))
+        sampled_jobs = [(url, spread_sample(ns, per_sub)) for url, ns in jobs]
+        flat = [n for _, ns in sampled_jobs for n in ns]
+        results = probe_egress_batch(flat)
+        idx = 0
+        for url, ns in sampled_jobs:
+            samples = []
+            for _ in ns:
+                r = results[idx]
+                idx += 1
+                if r.get("ok"):
+                    samples.append(r)
+            out[url] = aggregate_egress(samples)
+        return out
+    except Exception as e:
+        print(f"egress sampling failed (ignored): {e}")
+        for _entry, url, _skeys, *_rest in subs:
+            out.setdefault(url, _empty_egress())
+        return out
+
 def run_sweep():
     """Full sweep: every unique node across all subscriptions, dialed once.
 
@@ -850,6 +1053,7 @@ def run_sweep():
     keys = []
     all_nodes = {}
     verdicts = {}
+    egress = {}  # url -> aggregate_egress dict; filled after the dial loop
 
     def save(status, complete, verbose):
         out = {"schema_version": SCHEMA_VERSION,
@@ -874,6 +1078,7 @@ def run_sweep():
                 out["errors"].append({"url": url, "error": err})
                 continue
             tested = alive = unsupported_to = skipped = rig_error = 0
+            alive_ms = []
             for k in skeys:
                 r = verdicts.get(k)
                 if r is None:
@@ -886,6 +1091,10 @@ def run_sweep():
                 else:
                     tested += 1
                     alive += 1 if r["alive"] else 0
+                    # latency: alive nodes' 204 dial ms only; dead nodes'
+                    # ms (a timeout) is not a latency and is excluded.
+                    if r["alive"] is True and isinstance(r.get("ms"), (int, float)):
+                        alive_ms.append(r["ms"])
             # unique = distinct testable keys actually dialed (verdict, or
             # rig_error); to_outbound/invalid_config rejections land in
             # unsupported instead, so parsed == unique + unsupported +
@@ -898,7 +1107,9 @@ def run_sweep():
                                    "tested": tested, "alive": alive,
                                    "unsupported": unsupported, "garbage": garbage,
                                    "skipped": skipped, "rig_error": rig_error,
-                                   "alive_rate": rate})
+                                   "alive_rate": rate,
+                                   "latency_ms": aggregate_latency(alive_ms),
+                                   "egress": egress.get(url) or _empty_egress()})
             if verbose:
                 print(f"{url}: {alive}/{tested} alive (unsupported {unsupported}, "
                       f"garbage {garbage}, skipped {skipped}, rig_error {rig_error})")
@@ -949,6 +1160,21 @@ def run_sweep():
             done = min(j + BATCH, len(keys))
             print(f"progress: {done}/{len(keys)} unique nodes tested", flush=True)
             save("partial", False, verbose=False)
+        # Egress sampling runs once, after the dial loop, only when enough
+        # of the internal deadline is left (EGRESS_MIN_REMAINING_S) and
+        # capped at EGRESS_BUDGET_S wall-clock inside probe_egress_batch,
+        # so the sweep can never be pushed past DEADLINE_MINUTES.
+        # A deadline-hit partial returns above, before this point.
+        remaining = DEADLINE_MINUTES * 60 - (time.monotonic() - started_mono)
+        if remaining >= EGRESS_MIN_REMAINING_S:
+            try:
+                egress = sample_egress(subs, all_nodes, verdicts)
+            except Exception as e:
+                print(f"egress sampling failed (ignored): {e}")
+                egress = {}
+        else:
+            print(f"egress sampling skipped: only {remaining / 60:.1f} min "
+                  f"left of the {DEADLINE_MINUTES} min deadline")
         save("ok", True, verbose=True)
         print("saved", latest_path, "and", dated_path)
         return 0
