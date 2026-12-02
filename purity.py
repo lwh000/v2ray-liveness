@@ -200,6 +200,26 @@ def purity_score(clean, suspect):
     return round(100 * clean / denom, 2)
 
 
+def panel_purity_fields(clean, suspect, unknown, score):
+    """Panel-contract keys for one results[] entry.
+
+    The panel (server fetchPurityDoc) validates purity-latest.json
+    with a strict schema: a measured entry MUST carry clean /
+    suspect / unknown / purity_score with purity_score a NUMBER,
+    and an unclassifiable subscription MUST be an {url, error}
+    entry (the panel clears its purity fields to NULL -> 未判定).
+    An entry with purity_score null matches neither shape and
+    would reject the WHOLE document, so:
+    - score is None (clean + suspect == 0, nothing classifiable)
+      -> only an "error" key; no panel measurement keys.
+    - otherwise -> the four panel keys.
+    """
+    if score is None:
+        return {"error": "no classifiable IPs (clean + suspect == 0)"}
+    return {"clean": clean, "suspect": suspect, "unknown": unknown,
+            "purity_score": score}
+
+
 def query_ip_api_batch(ips, throttle):
     """POST one batch (<= 100 IPs) to ip-api.com/batch. Returns a list
     aligned with `ips` of record dicts (status != success records stay
@@ -308,14 +328,17 @@ def run_purity(mock_file=None, skip_dns=False, dnsbl=False,
                         suspect += 1
                     else:
                         unknown += 1
+                _score = purity_score(clean, suspect)
                 results.append({"url": url, "grade": sub.get("grade"),
                                 "score": sub.get("score"),
                                 "ip_clean_count": clean,
                                 "ip_suspect_count": suspect,
                                 "ip_unknown_count": unknown,
                                 "ip_total": clean + suspect + unknown,
-                                "ip_purity_score": purity_score(clean, suspect),
-                                "ip_purity_at": _now_iso()})
+                                "ip_purity_score": _score,
+                                "ip_purity_at": _now_iso(),
+                                **panel_purity_fields(clean, suspect,
+                                                      unknown, _score)})
                 print(f"{url}: clean {clean} suspect {suspect} unknown {unknown} "
                       f"score {purity_score(clean, suspect)}")
             status = "error" if not results else ("partial" if errors else "ok")
@@ -352,6 +375,7 @@ def run_purity(mock_file=None, skip_dns=False, dnsbl=False,
                         suspect += 1
                     else:
                         unknown += 1
+            _score = purity_score(clean, suspect)
             results.append({"url": url, "grade": entry.get("grade"),
                             "score": entry.get("score"),
                             "ip_clean_count": clean,
@@ -359,8 +383,10 @@ def run_purity(mock_file=None, skip_dns=False, dnsbl=False,
                             "ip_unknown_count": unknown,
                             "ip_total": clean + suspect + unknown,
                             "ip_skipped_hostnames": skipped_hostnames,
-                            "ip_purity_score": purity_score(clean, suspect),
-                            "ip_purity_at": _now_iso()})
+                            "ip_purity_score": _score,
+                            "ip_purity_at": _now_iso(),
+                            **panel_purity_fields(clean, suspect,
+                                                  unknown, _score)})
             print(f"{url}: {len(ips)} ips -> clean {clean} suspect {suspect} "
                   f"unknown {unknown} score {purity_score(clean, suspect)}")
         if not results and not errors:

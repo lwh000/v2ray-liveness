@@ -296,6 +296,46 @@ def aggregate_speed(per_node):
     return med_lat, med_mbps, tested, "ok", note
 
 
+def _p90(vals):
+    """90th percentile, nearest-rank; None for an empty sample."""
+    if not vals:
+        return None
+    s = sorted(vals)
+    return s[max(0, math.ceil(0.9 * len(s)) - 1)]
+
+
+def panel_speed_fields(per_node, med_lat, med_mbps, tested, st):
+    """Panel-contract keys for one results[] entry.
+
+    The panel (server fetchSpeedDoc) validates speed-latest.json
+    with a strict schema: a measured entry MUST carry
+    tft_median_ms / tft_p90_ms / dl_median_mbps / dl_p90_mbps /
+    tested_n, and a failed subscription MUST be an {url, error}
+    entry (the panel stamps speed_status "error" with NULL
+    measurements for it). An entry matching neither shape rejects
+    the WHOLE document, so the two shapes stay disjoint here:
+    - st == "error" -> only an "error" key (the caller still adds
+      the legacy descriptive keys); no panel measurement keys.
+    - anything else -> the five panel keys, medians/p90 null when
+      nothing was measured (e.g. "no_alive": tested_n 0, and the
+      panel shows 未测速 for the row).
+    """
+    if st == "error":
+        return {"error": "speed test failed for every sampled node"}
+    ok_rows = [r for r in (per_node or []) if r.get("speed_status") == "ok"]
+    lat90 = _p90([r["latency_ms"] for r in ok_rows
+                  if r.get("latency_ms") is not None])
+    dl90 = _p90([r["download_mbps"] for r in ok_rows
+                 if r.get("download_mbps") is not None])
+    return {
+        "tft_median_ms": med_lat,
+        "tft_p90_ms": int(lat90) if lat90 is not None else None,
+        "dl_median_mbps": med_mbps,
+        "dl_p90_mbps": round(dl90, 2) if dl90 is not None else None,
+        "tested_n": tested,
+    }
+
+
 def run_speed(liveness_path=None, alive_file=None, mock_file=None,
               out_json=None, out_dated=None, out_details=None):
     """Full run. liveness_path: local path or URL of liveness-latest.json
@@ -375,7 +415,9 @@ def run_speed(liveness_path=None, alive_file=None, mock_file=None,
                                 "median_latency_ms": med_lat,
                                 "median_download_mbps": med_mbps,
                                 "speed_tested": tested, "speed_status": st,
-                                "sample_note": note})
+                                "sample_note": note,
+                                **panel_speed_fields(per_node, med_lat,
+                                                     med_mbps, tested, st)})
                 print(f"{url}: mock {tested}/{len(per_node)} ok, "
                       f"median {med_lat}ms / {med_mbps}Mbps {note}")
             status = "error" if not results else ("partial" if errors or
@@ -439,7 +481,9 @@ def run_speed(liveness_path=None, alive_file=None, mock_file=None,
                                 "score": entry.get("score"), "alive": 0,
                                 "median_latency_ms": None, "median_download_mbps": None,
                                 "speed_tested": 0, "speed_status": "no_alive",
-                                "sample_note": ""})
+                                "sample_note": "",
+                                **panel_speed_fields(None, None, None, 0,
+                                                     "no_alive")})
                 print(f"{url}: alive 0 in liveness doc, skipped")
                 continue
             if explicit is not None:
@@ -450,7 +494,9 @@ def run_speed(liveness_path=None, alive_file=None, mock_file=None,
                                     "alive": alive_in_doc if alive_in_doc is not None else 0,
                                     "median_latency_ms": None, "median_download_mbps": None,
                                     "speed_tested": 0, "speed_status": "no_alive",
-                                    "sample_note": ""})
+                                    "sample_note": "",
+                                    **panel_speed_fields(None, None, None, 0,
+                                                         "no_alive")})
                     continue
             else:
                 try:
@@ -492,7 +538,9 @@ def run_speed(liveness_path=None, alive_file=None, mock_file=None,
                             "median_latency_ms": med_lat,
                             "median_download_mbps": med_mbps,
                             "speed_tested": tested, "speed_status": st,
-                            "sample_note": note})
+                            "sample_note": note,
+                            **panel_speed_fields(per_node, med_lat,
+                                                 med_mbps, tested, st)})
             print(f"{url}: {tested}/{len(chosen)} speed ok, median "
                   f"{med_lat}ms / {med_mbps}Mbps {note}")
         if not results and not errors:

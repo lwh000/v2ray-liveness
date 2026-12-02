@@ -120,6 +120,35 @@ with tempfile.TemporaryDirectory(prefix="speedtest-test-") as td:
           repr(rb.get("sample_note")))
     check("mock results light (no per-node in results)",
           "details" not in ra and "per_node" not in ra)
+    # Panel contract (server fetchSpeedDoc zod schema): every
+    # results entry is either an {url, error} entry or carries all
+    # five panel keys; anything else rejects the whole document.
+    PANEL_KEYS = ("tft_median_ms", "tft_p90_ms", "dl_median_mbps",
+                  "dl_p90_mbps", "tested_n")
+    check("mock entries are panel-shaped",
+          all(("error" in r) or all(k in r for k in PANEL_KEYS)
+              for r in doc["results"]))
+    check("mock A panel tft median == legacy median",
+          ra.get("tft_median_ms") == ra.get("median_latency_ms") == 180)
+    check("mock A panel dl median == legacy median",
+          ra.get("dl_median_mbps") == ra.get("median_download_mbps") == 25.5)
+    check("mock A panel tested_n == speed_tested",
+          ra.get("tested_n") == ra.get("speed_tested") == 5)
+    check("mock A panel p90 >= median",
+          ra.get("tft_p90_ms") is not None
+          and ra["tft_p90_ms"] >= ra["tft_median_ms"]
+          and ra.get("dl_p90_mbps") is not None)
+    # A subscription whose nodes all fail must come out as an
+    # {url, error} entry with NO panel measurement keys.
+    err = st.panel_speed_fields(
+        [{"speed_status": "error", "latency_ms": None,
+          "download_mbps": None}], None, None, 0, "error")
+    check("panel fields: all-fail -> error entry only",
+          "error" in err and not any(k in err for k in PANEL_KEYS))
+    na = st.panel_speed_fields(None, None, None, 0, "no_alive")
+    check("panel fields: no_alive -> null panel keys, tested_n 0",
+          all(k in na for k in PANEL_KEYS) and na["tested_n"] == 0
+          and na["tft_median_ms"] is None and "error" not in na)
     check("mock details has 6 rows", len(det.get("details", [])) == 6,
           str(len(det.get("details", []))))
     check("mock details row fields",

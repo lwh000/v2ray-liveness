@@ -123,6 +123,20 @@ with tempfile.TemporaryDirectory(prefix="purity-test-") as td:
     check("mock B unknown 2", rb.get("ip_unknown_count") == 2)
     check("mock B score null (clean+suspect=0)",
           rb.get("ip_purity_score") is None, str(rb.get("ip_purity_score")))
+    # Panel contract (server fetchPurityDoc zod schema): every
+    # results entry is either an {url, error} entry or carries
+    # clean / suspect / unknown / purity_score with a numeric
+    # score; a null-score entry in measured shape would reject
+    # the whole document.
+    check("mock A panel keys mirror ip_* counts",
+          ra.get("clean") == 4 and ra.get("suspect") == 3
+          and ra.get("unknown") == 3 and ra.get("purity_score") == 57.14)
+    check("mock B unclassifiable -> error entry, no purity_score key",
+          "error" in rb and "purity_score" not in rb)
+    check("mock entries are panel-shaped",
+          all(("error" in r) or all(k in r for k in
+              ("clean", "suspect", "unknown", "purity_score"))
+              for r in doc["results"]))
 
 print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
 if FAIL:
