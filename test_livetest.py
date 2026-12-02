@@ -552,20 +552,24 @@ def _run_sweep_with_mocks(tmp, deadline_minutes):
             "- {name: h, type: http, server: 10.0.0.5, port: 8080}\n"
             "- {name: a, type: anytls, server: 10.0.0.6, port: 443, password: x}\n"),
     }
-    old_q, old_fetch, old_tb, old_dl = (ld.QUALITY_JSON, ld.fetch,
-                                        ld.test_batch, ld.DEADLINE_MINUTES)
+    old_q, old_fetch, old_tb, old_dl, old_eg = (ld.QUALITY_JSON, ld.fetch,
+                                        ld.test_batch, ld.DEADLINE_MINUTES,
+                                        ld.sample_egress)
     ld.QUALITY_JSON, ld.DEADLINE_MINUTES = qpath, deadline_minutes
     ld.fetch = lambda u: texts[u]
     ld.test_batch = lambda nodes: [{"node": n, "alive": True, "ms": 100,
                                     "curl_code": 0} for n in nodes]
+    # the real sampler would launch xray + curl ip-api: stub it out here;
+    # test_save_latency_and_egress covers save() with canned egress.
+    ld.sample_egress = lambda subs, all_nodes, verdicts: {}
     os.environ["OUT_JSON"] = os.path.join(tmp, "latest.json")
     os.environ["OUT_DATED"] = os.path.join(tmp, "dated.json")
     try:
         rc = ld.run_sweep()
         doc = json.load(open(os.path.join(tmp, "latest.json")))
     finally:
-        ld.QUALITY_JSON, ld.fetch, ld.test_batch, ld.DEADLINE_MINUTES = \
-            old_q, old_fetch, old_tb, old_dl
+        ld.QUALITY_JSON, ld.fetch, ld.test_batch, ld.DEADLINE_MINUTES, ld.sample_egress = \
+            old_q, old_fetch, old_tb, old_dl, old_eg
         os.environ.pop("OUT_JSON", None)
         os.environ.pop("OUT_DATED", None)
     return rc, doc
@@ -610,11 +614,240 @@ def test_save_accounting_partial():
     check("save/partial-identity",
           a["parsed"] == a["unique"] + a["unsupported"] + a["garbage"] + a["skipped"])
 
+# ------------------------------------------- latency + egress (new) ---
+
+def test_latency_aggregation():
+    check("latency/empty-all-null",
+          ld.aggregate_latency([]) == {"median": None, "p90": None,
+                                       "min": None, "max": None, "n": 0},
+          f"got={ld.aggregate_latency([])}")
+    check("latency/single",
+          ld.aggregate_latency([123]) == {"median": 123, "p90": 123,
+                                          "min": 123, "max": 123, "n": 1})
+    check("latency/odd-3",
+          ld.aggregate_latency([300, 100, 200]) == {"median": 200, "p90": 300,
+                                                    "min": 100, "max": 300, "n": 3},
+          f"got={ld.aggregate_latency([300, 100, 200])}")
+    check("latency/even-4-median-is-mean-of-middles",
+          ld.aggregate_latency([100, 200, 300, 400]) == {"median": 250, "p90": 400,
+                                                         "min": 100, "max": 400, "n": 4},
+          f"got={ld.aggregate_latency([100, 200, 300, 400])}")
+    check("latency/p90-nearest-rank-10",
+          ld.aggregate_latency(list(range(100, 1100, 100)))["p90"] == 900,
+          f"got={ld.aggregate_latency(list(range(100, 1100, 100)))}")
+
+def test_egress_aggregation():
+    samples = [
+        {"hosting": False, "country": "US"},
+        {"hosting": False, "country": "US"},
+        {"hosting": True, "country": "NL"},
+        {"hosting": False, "country": "JP"},
+        {"hosting": None, "country": "US"},
+        {"hosting": False, "country": ""},
+    ]
+    got = ld.aggregate_egress(samples)
+    check("egress/counts",
+          got["sampled"] == 6 and got["residential"] == 4 and got["hosting"] == 1,
+          f"got={got}")
+    check("egress/countries-ranked",
+          got["countries"] == [["US", 3], ["JP", 1], ["NL", 1]], f"got={got}")
+    check("egress/empty",
+          ld.aggregate_egress([]) == {"sampled": 0, "residential": 0,
+                                      "hosting": 0, "countries": []})
+
+def _egress_subs(n_subs, n_alive_each):
+    """Synthetic (subs, all_nodes, verdicts) for sample_egress tests."""
+    uuid = "11111111-2222-3333-4444-555555555555"
+    all_nodes, verdicts, subs = {}, {}, []
+    for s in range(n_subs):
+        skeys = []
+        for i in range(n_alive_each):
+            n = ld.parse_uri(f"vless://{uuid}@10.{s}.0.{i + 1}:443#s{s}n{i}")
+            k = ld.node_key(n)
+            all_nodes[k] = n
+            skeys.append(k)
+            verdicts[k] = {"node": n, "alive": True, "ms": 100, "curl_code": 0}
+        subs.append(({"grade": "A", "score": 90}, f"https://x/s{s}.txt",
+                     skeys, 0, 0, len(skeys), None))
+    return subs, all_nodes, verdicts
+
+def test_sample_egress_orchestration():
+    subs, all_nodes, verdicts = _egress_subs(2, 7)
+    # sub 0: 7 alive -> sample capped at 5, evenly spaced; add a dead node
+    # that must never be sampled.
+    dead = ld.parse_uri("vless://11111111-2222-3333-4444-555555555555@10.0.0.99:443#dead")
+    dk = ld.node_key(dead)
+    all_nodes[dk] = dead
+    verdicts[dk] = {"node": dead, "alive": False, "ms": 8000, "curl_code": 0}
+    subs[0][2].append(dk)
+    # sub 1: trim to 2 alive nodes.
+    for k in subs[1][2][2:]:
+        del verdicts[k]
+        del all_nodes[k]
+    subs[1] = (subs[1][0], subs[1][1], subs[1][2][:2], 0, 0, 2, None)
+    seen = []
+    def fake_probe(nodes):
+        seen.extend(nodes)
+        out = []
+        for n in nodes:
+            octet = int(n["host"].rsplit(".", 1)[1])
+            # the 10.1.0.2 node fails its ip-api query: not counted
+            if n["host"] == "10.1.0.2":
+                out.append({"node": n, "ok": False, "hosting": None,
+                            "country": "", "as": "", "org": ""})
+            else:
+                out.append({"node": n, "ok": True,
+                            "hosting": octet % 2 == 0,
+                            "country": "US" if octet < 5 else "JP",
+                            "as": "AS1", "org": "ISP"})
+        return out
+    old_probe = ld.probe_egress_batch
+    ld.probe_egress_batch = fake_probe
+    try:
+        got = ld.sample_egress(subs, all_nodes, verdicts)
+    finally:
+        ld.probe_egress_batch = old_probe
+    check("egress-orch/sampled-nodes-are-alive-only",
+          len(seen) == 7 and all(n["host"] != "10.0.0.99" for n in seen),
+          f"seen={[n['host'] for n in seen]}")
+    a = got["https://x/s0.txt"]
+    check("egress-orch/sub-a-5-sampled",
+          a["sampled"] == 5 and a["residential"] + a["hosting"] == 5, f"got={a}")
+    b = got["https://x/s1.txt"]
+    check("egress-orch/failed-query-not-counted",
+          b["sampled"] == 1 and b["residential"] + b["hosting"] == 1, f"got={b}")
+
+def test_sample_egress_global_cap():
+    # 40 subs x 5 alive = 200 candidates > 160 cap: per-sub sample shrinks
+    # to 4, total exactly 160.
+    subs, all_nodes, verdicts = _egress_subs(40, 5)
+    seen = []
+    old_probe = ld.probe_egress_batch
+    ld.probe_egress_batch = lambda nodes: (seen.extend(nodes),
+        [{"node": n, "ok": True, "hosting": False, "country": "US",
+          "as": "AS1", "org": "ISP"} for n in nodes])[1]
+    try:
+        got = ld.sample_egress(subs, all_nodes, verdicts)
+    finally:
+        ld.probe_egress_batch = old_probe
+    check("egress-cap/total-requests-capped-at-160", len(seen) == 160,
+          f"seen={len(seen)}")
+    check("egress-cap/per-sub-shrinks-to-4",
+          all(v["sampled"] == 4 for v in got.values()), f"got={got}")
+
+def test_egress_budget_constants():
+    check("egress/budget-fits-inside-deadline",
+          ld.EGRESS_MIN_REMAINING_S + ld.EGRESS_BUDGET_S
+          <= ld.DEADLINE_MINUTES * 60,
+          f"min_remaining={ld.EGRESS_MIN_REMAINING_S} budget={ld.EGRESS_BUDGET_S} "
+          f"deadline={ld.DEADLINE_MINUTES}")
+    check("egress/max-requests-160", ld.EGRESS_MAX_REQUESTS == 160,
+          f"got={ld.EGRESS_MAX_REQUESTS}")
+    check("egress/throttle-at-least-1.5s", ld.EGRESS_THROTTLE_S >= 1.5,
+          f"got={ld.EGRESS_THROTTLE_S}")
+    check("egress/sample-per-sub-5", ld.EGRESS_SAMPLE_PER_SUB == 5,
+          f"got={ld.EGRESS_SAMPLE_PER_SUB}")
+    check("egress/query-timeout-8", ld.EGRESS_TIMEOUT == 8,
+          f"got={ld.EGRESS_TIMEOUT}")
+
+def _run_sweep_latency_mocks(tmp):
+    """3 subs: a (2 alive ms 100/300 + 1 dead ms 8000), b (1 alive ms 200),
+    c (1 dead only). sample_egress is stubbed with canned egress."""
+    q = {"ranking": [
+        {"url": "https://x/a.txt", "grade": "A", "score": 90},
+        {"url": "https://x/b.yaml", "grade": "B", "score": 70},
+        {"url": "https://x/c.txt", "grade": "C", "score": 50},
+    ]}
+    qpath = os.path.join(tmp, "q.json")
+    json.dump(q, open(qpath, "w"))
+    texts = {
+        "https://x/a.txt": (
+            "vless://11111111-2222-3333-4444-555555555555@10.0.0.1:443#n1\n"
+            "vless://22222222-2222-3333-4444-555555555555@10.0.0.2:443#n2\n"
+            "vless://33333333-2222-3333-4444-555555555555@10.0.0.3:443#n3\n"
+            "hysteria2://pass@10.0.0.9:443\n"
+            "garbage line here\n"),
+        "https://x/b.yaml": (
+            "proxies:\n"
+            "- {name: t, type: trojan, server: 10.0.0.4, port: 443, password: sekrit}\n"),
+        "https://x/c.txt": (
+            "vless://44444444-2222-3333-4444-555555555555@10.0.0.5:443#n5\n"),
+    }
+    ms = {"10.0.0.1": (True, 100), "10.0.0.2": (True, 300),
+          "10.0.0.3": (False, 8000), "10.0.0.4": (True, 200),
+          "10.0.0.5": (False, 8000)}
+    old = (ld.QUALITY_JSON, ld.fetch, ld.test_batch, ld.DEADLINE_MINUTES,
+           ld.sample_egress)
+    ld.QUALITY_JSON, ld.DEADLINE_MINUTES = qpath, 60
+    ld.fetch = lambda u: texts[u]
+    ld.test_batch = lambda nodes: [{"node": n, "alive": ms[n["host"]][0],
+                                    "ms": ms[n["host"]][1], "curl_code": 0}
+                                   for n in nodes]
+    # canned egress for a and b only; c gets the default empty egress.
+    ld.sample_egress = lambda subs, all_nodes, verdicts: {
+        "https://x/a.txt": {"sampled": 2, "residential": 2, "hosting": 0,
+                            "countries": [["US", 2]]},
+        "https://x/b.yaml": {"sampled": 1, "residential": 0, "hosting": 1,
+                             "countries": [["NL", 1]]},
+    }
+    os.environ["OUT_JSON"] = os.path.join(tmp, "latest.json")
+    os.environ["OUT_DATED"] = os.path.join(tmp, "dated.json")
+    try:
+        rc = ld.run_sweep()
+        doc = json.load(open(os.path.join(tmp, "latest.json")))
+    finally:
+        (ld.QUALITY_JSON, ld.fetch, ld.test_batch, ld.DEADLINE_MINUTES,
+         ld.sample_egress) = old
+        os.environ.pop("OUT_JSON", None)
+        os.environ.pop("OUT_DATED", None)
+    return rc, doc
+
+def test_save_latency_and_egress():
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, doc = _run_sweep_latency_mocks(tmp)
+    check("save-lat/status-ok", doc.get("status") == "ok" and rc == 0,
+          f"status={doc.get('status')} rc={rc}")
+    by_url = {r["url"]: r for r in doc["results"]}
+    a, b, c = (by_url["https://x/a.txt"], by_url["https://x/b.yaml"],
+               by_url["https://x/c.txt"])
+    check("save-lat/sub-a-fields",
+          a["parsed"] == 5 and a["unique"] == 3 and a["tested"] == 3
+          and a["alive"] == 2 and a["unsupported"] == 1 and a["garbage"] == 1,
+          f"got={a}")
+    check("save-lat/sub-a-latency-alive-only",
+          a["latency_ms"] == {"median": 200, "p90": 300, "min": 100,
+                              "max": 300, "n": 2},
+          f"got={a.get('latency_ms')}")
+    check("save-lat/sub-a-egress",
+          a["egress"] == {"sampled": 2, "residential": 2, "hosting": 0,
+                          "countries": [["US", 2]]},
+          f"got={a.get('egress')}")
+    check("save-lat/sub-b-latency-single",
+          b["latency_ms"] == {"median": 200, "p90": 200, "min": 200,
+                              "max": 200, "n": 1},
+          f"got={b.get('latency_ms')}")
+    check("save-lat/sub-b-egress",
+          b["egress"] == {"sampled": 1, "residential": 0, "hosting": 1,
+                          "countries": [["NL", 1]]},
+          f"got={b.get('egress')}")
+    check("save-lat/sub-c-no-alive-latency-null",
+          c["latency_ms"] == {"median": None, "p90": None, "min": None,
+                              "max": None, "n": 0},
+          f"got={c.get('latency_ms')}")
+    check("save-lat/sub-c-no-alive-egress-empty",
+          c["egress"] == {"sampled": 0, "residential": 0, "hosting": 0,
+                          "countries": []},
+          f"got={c.get('egress')}")
+    for url, r in by_url.items():
+        ident = (r["unique"] + r["unsupported"] + r["garbage"] + r["skipped"])
+        check(f"save-lat/identity-{url.split('/')[-1]}", r["parsed"] == ident,
+              f"parsed={r['parsed']} sum={ident} {r}")
+
 # ------------------------------------------------------------- constants ---
 
 def test_constants_and_docstring():
     check("const/curl-timeout-8", ld.CURL_TIMEOUT == 8, f"got={ld.CURL_TIMEOUT}")
-    check("const/deadline-24", ld.DEADLINE_MINUTES == 24,
+    check("const/deadline-60", ld.DEADLINE_MINUTES == 60,
           f"got={ld.DEADLINE_MINUTES}")
     check("const/batch-200", ld.BATCH == 200, f"got={ld.BATCH}")
     check("doc/up-to-200-nodes", "up to 200 nodes" in ld.__doc__
@@ -658,7 +891,10 @@ def main():
                test_xray_early_exit_is_rig_error,
                test_curl_code_recorded_and_fast_fail,
                test_xray_test_real_binary, test_save_accounting_complete,
-               test_save_accounting_partial, test_constants_and_docstring,
+               test_save_accounting_partial, test_latency_aggregation,
+               test_egress_aggregation, test_sample_egress_orchestration,
+               test_sample_egress_global_cap, test_egress_budget_constants,
+               test_save_latency_and_egress, test_constants_and_docstring,
                test_build_cfg_listen_localhost, test_batch_cfg_not_in_workspace]:
         try:
             fn()
