@@ -832,9 +832,11 @@ def run_sweep():
     after each batch, so a killed run still leaves a partial file with
     complete=false.
 
-    Exit code: 0 when the sweep completes (status="ok") or stops early at
-    the internal deadline (status="partial"); 1 when there are 0 unique
-    nodes to test or the sweep raises (status="error" file still written).
+    Exit code: 0 when the sweep completes (status="ok", or "partial" when
+    one or more subscriptions failed to fetch — those are listed under
+    errors[]) or stops early at the internal deadline (status="partial");
+    1 when there are 0 unique nodes to test or the sweep raises
+    (status="error" file still written).
     """
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     started_mono = time.monotonic()
@@ -859,10 +861,17 @@ def run_sweep():
                "complete": complete,
                "method": "full sweep: every unique node dialed once (deduped across subs), xray + curl gstatic generate_204, 8s timeout",
                "unique_nodes": len(keys),
+               # P1-B: a subscription whose file could not be fetched is
+               # reported here, NOT as a results[] entry — the panel's
+               # schema requires tested/alive/unsupported on every
+               # results[] row, so an {"url","error"} row made it reject
+               # the whole document. Any fetch error also demotes an
+               # otherwise-complete sweep from "ok" to "partial".
+               "errors": [],
                "results": []}
         for entry, url, skeys, parse_uns, garbage, parsed, err in subs:
             if err is not None:
-                out["results"].append({"url": url, "error": err})
+                out["errors"].append({"url": url, "error": err})
                 continue
             tested = alive = unsupported_to = skipped = rig_error = 0
             for k in skeys:
@@ -893,6 +902,8 @@ def run_sweep():
             if verbose:
                 print(f"{url}: {alive}/{tested} alive (unsupported {unsupported}, "
                       f"garbage {garbage}, skipped {skipped}, rig_error {rig_error})")
+        if out["errors"] and out["status"] == "ok":
+            out["status"] = "partial"
         for p in (latest_path, dated_path):
             with open(p, "w") as f:
                 json.dump(out, f, ensure_ascii=False, indent=1)
