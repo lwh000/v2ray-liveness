@@ -1,0 +1,1286 @@
+{
+ "schema_version": 1,
+ "date": "2026-12-04",
+ "tested_at": "2026-12-04T03:49:53+0800",
+ "sweep_started_at": "2026-12-04T03:02:35+0800",
+ "sweep_id": "47180564953-f71a597d",
+ "status": "ok",
+ "complete": true,
+ "method": "full sweep: every unique node dialed once (deduped across subs), xray + curl gstatic generate_204, 8s timeout",
+ "unique_nodes": 17413,
+ "errors": [],
+ "results": [
+  {
+   "url": "https://sfdr.zaixianyouxi.dpdns.org/uploads/2026/11/20261129.txt",
+   "grade": "A",
+   "score": 100,
+   "parsed": 163,
+   "unique": 146,
+   "tested": 146,
+   "alive": 99,
+   "unsupported": 17,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.678082191780822,
+   "latency_ms": {
+    "median": 242,
+    "p90": 568,
+    "min": 230,
+    "max": 5162,
+    "n": 99
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "JP",
+      5
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Alirewa/V2ray-Configs@main/sub1.txt",
+   "grade": "A",
+   "score": 100,
+   "parsed": 100,
+   "unique": 92,
+   "tested": 92,
+   "alive": 5,
+   "unsupported": 8,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.05434782608695652,
+   "latency_ms": {
+    "median": 738,
+    "p90": 2612,
+    "min": 618,
+    "max": 2612,
+    "n": 5
+   },
+   "egress": {
+    "sampled": 2,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "GB",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://sunmiao4458.github.io/free-proxy-airport/clash.yaml",
+   "grade": "A",
+   "score": 100,
+   "parsed": 35,
+   "unique": 30,
+   "tested": 30,
+   "alive": 24,
+   "unsupported": 5,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.8,
+   "latency_ms": {
+    "median": 450,
+    "p90": 2340,
+    "min": 158,
+    "max": 4642,
+    "n": 24
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "ES",
+      1
+     ],
+     [
+      "FI",
+      1
+     ],
+     [
+      "HK",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "LK",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/mihomo.yaml",
+   "grade": "A",
+   "score": 100,
+   "parsed": 12,
+   "unique": 7,
+   "tested": 7,
+   "alive": 3,
+   "unsupported": 5,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.42857142857142855,
+   "latency_ms": {
+    "median": 726,
+    "p90": 800,
+    "min": 329,
+    "max": 800,
+    "n": 3
+   },
+   "egress": {
+    "sampled": 3,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "FI",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/zhuhaiuk/free-nodes@main/clash_config.yaml",
+   "grade": "A",
+   "score": 100,
+   "parsed": 36,
+   "unique": 32,
+   "tested": 32,
+   "alive": 7,
+   "unsupported": 4,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.21875,
+   "latency_ms": {
+    "median": 1053,
+    "p90": 1397,
+    "min": 332,
+    "max": 1397,
+    "n": 7
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "TH",
+      2
+     ],
+     [
+      "HK",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "JP",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://node.nodefree.me/2026/11/20261129.yaml",
+   "grade": "A",
+   "score": 100,
+   "parsed": 21,
+   "unique": 7,
+   "tested": 7,
+   "alive": 0,
+   "unsupported": 14,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.0,
+   "latency_ms": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "egress": {
+    "sampled": 0,
+    "residential": 0,
+    "hosting": 0,
+    "countries": []
+   }
+  },
+  {
+   "url": "https://node.nodefree.me/2026/11/20261130.yaml",
+   "grade": "A",
+   "score": 100,
+   "parsed": 21,
+   "unique": 7,
+   "tested": 7,
+   "alive": 0,
+   "unsupported": 14,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.0,
+   "latency_ms": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "egress": {
+    "sampled": 0,
+    "residential": 0,
+    "hosting": 0,
+    "countries": []
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/ripaojiedian/freenode@main/clash",
+   "grade": "A",
+   "score": 100,
+   "parsed": 20,
+   "unique": 9,
+   "tested": 9,
+   "alive": 2,
+   "unsupported": 11,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.2222222222222222,
+   "latency_ms": {
+    "median": 331,
+    "p90": 334,
+    "min": 329,
+    "max": 334,
+    "n": 2
+   },
+   "egress": {
+    "sampled": 2,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "IT",
+      2
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://node.nodefree.me/2026/11/20261129.txt",
+   "grade": "A",
+   "score": 100,
+   "parsed": 22,
+   "unique": 8,
+   "tested": 8,
+   "alive": 0,
+   "unsupported": 14,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.0,
+   "latency_ms": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "egress": {
+    "sampled": 0,
+    "residential": 0,
+    "hosting": 0,
+    "countries": []
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/all.yaml",
+   "grade": "A",
+   "score": 100,
+   "parsed": 12,
+   "unique": 7,
+   "tested": 7,
+   "alive": 3,
+   "unsupported": 5,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.42857142857142855,
+   "latency_ms": {
+    "median": 726,
+    "p90": 800,
+    "min": 329,
+    "max": 800,
+    "n": 3
+   },
+   "egress": {
+    "sampled": 3,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "FI",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/shaoyouvip/free@main/base64.txt",
+   "grade": "A",
+   "score": 100,
+   "parsed": 8,
+   "unique": 3,
+   "tested": 3,
+   "alive": 3,
+   "unsupported": 5,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 1.0,
+   "latency_ms": {
+    "median": 726,
+    "p90": 800,
+    "min": 329,
+    "max": 800,
+    "n": 3
+   },
+   "egress": {
+    "sampled": 2,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "FI",
+      1
+     ],
+     [
+      "IT",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/zhuhaiuk/free-nodes@main/nodes.txt",
+   "grade": "A",
+   "score": 100,
+   "parsed": 28,
+   "unique": 10,
+   "tested": 10,
+   "alive": 6,
+   "unsupported": 3,
+   "garbage": 15,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.6,
+   "latency_ms": {
+    "median": 1043,
+    "p90": 4642,
+    "min": 353,
+    "max": 4642,
+    "n": 6
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "DE",
+      2
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "JP",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/peasoft/NoMoreWalls@master/list.meta.yml",
+   "grade": "A",
+   "score": 99.6,
+   "parsed": 293,
+   "unique": 204,
+   "tested": 204,
+   "alive": 95,
+   "unsupported": 89,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.46568627450980393,
+   "latency_ms": {
+    "median": 494,
+    "p90": 4475,
+    "min": 41,
+    "max": 7064,
+    "n": 95
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "AE",
+      1
+     ],
+     [
+      "CA",
+      1
+     ],
+     [
+      "FR",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "SG",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/mahdibland/ShadowsocksAggregator@master/Eternity.yml",
+   "grade": "A",
+   "score": 99.3,
+   "parsed": 200,
+   "unique": 185,
+   "tested": 185,
+   "alive": 128,
+   "unsupported": 15,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.6918918918918919,
+   "latency_ms": {
+    "median": 307,
+    "p90": 2808,
+    "min": 33,
+    "max": 7064,
+    "n": 128
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "CH",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "NL",
+      1
+     ],
+     [
+      "SG",
+      1
+     ],
+     [
+      "US",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/mahdibland/ShadowsocksAggregator@master/Eternity.txt",
+   "grade": "A",
+   "score": 99.3,
+   "parsed": 199,
+   "unique": 184,
+   "tested": 184,
+   "alive": 128,
+   "unsupported": 15,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.6956521739130435,
+   "latency_ms": {
+    "median": 307,
+    "p90": 2808,
+    "min": 33,
+    "max": 7064,
+    "n": 128
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "CH",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "NL",
+      1
+     ],
+     [
+      "SG",
+      1
+     ],
+     [
+      "US",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/peasoft/NoMoreWalls@master/list.txt",
+   "grade": "A",
+   "score": 99.0,
+   "parsed": 365,
+   "unique": 232,
+   "tested": 232,
+   "alive": 98,
+   "unsupported": 88,
+   "garbage": 45,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.4224137931034483,
+   "latency_ms": {
+    "median": 511,
+    "p90": 4589,
+    "min": 41,
+    "max": 7064,
+    "n": 98
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "AE",
+      1
+     ],
+     [
+      "CA",
+      1
+     ],
+     [
+      "FR",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "US",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/free18/v2ray@main/c.yaml",
+   "grade": "A",
+   "score": 97.4,
+   "parsed": 323,
+   "unique": 310,
+   "tested": 310,
+   "alive": 173,
+   "unsupported": 13,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.5580645161290323,
+   "latency_ms": {
+    "median": 626,
+    "p90": 3612,
+    "min": 50,
+    "max": 7852,
+    "n": 173
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "DE",
+      2
+     ],
+     [
+      "IN",
+      1
+     ],
+     [
+      "LT",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/free-nodes/v2rayfree@main/sub",
+   "grade": "A",
+   "score": 97.1,
+   "parsed": 22,
+   "unique": 17,
+   "tested": 17,
+   "alive": 12,
+   "unsupported": 5,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.7058823529411765,
+   "latency_ms": {
+    "median": 329,
+    "p90": 726,
+    "min": 327,
+    "max": 800,
+    "n": 12
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "IT",
+      4
+     ],
+     [
+      "FI",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Alirewa/V2ray-Configs@main/sub2.txt",
+   "grade": "A",
+   "score": 94.2,
+   "parsed": 100,
+   "unique": 93,
+   "tested": 93,
+   "alive": 1,
+   "unsupported": 7,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.010752688172043012,
+   "latency_ms": {
+    "median": 634,
+    "p90": 634,
+    "min": 634,
+    "max": 634,
+    "n": 1
+   },
+   "egress": {
+    "sampled": 0,
+    "residential": 0,
+    "hosting": 0,
+    "countries": []
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/ermaozi/get_subscribe@main/subscribe/v2ray.txt",
+   "grade": "A",
+   "score": 90.0,
+   "parsed": 465,
+   "unique": 284,
+   "tested": 284,
+   "alive": 109,
+   "unsupported": 139,
+   "garbage": 42,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.38380281690140844,
+   "latency_ms": {
+    "median": 377,
+    "p90": 4386,
+    "min": 41,
+    "max": 7064,
+    "n": 109
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "DE",
+      1
+     ],
+     [
+      "FI",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "NL",
+      1
+     ],
+     [
+      "ZA",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/ermaozi/get_subscribe@main/subscribe/clash.yml",
+   "grade": "A",
+   "score": 89.9,
+   "parsed": 408,
+   "unique": 278,
+   "tested": 278,
+   "alive": 108,
+   "unsupported": 130,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.38848920863309355,
+   "latency_ms": {
+    "median": 381,
+    "p90": 3638,
+    "min": 41,
+    "max": 7064,
+    "n": 108
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "DE",
+      1
+     ],
+     [
+      "FR",
+      1
+     ],
+     [
+      "JP",
+      1
+     ],
+     [
+      "NL",
+      1
+     ],
+     [
+      "ZA",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/free18/v2ray@main/v.txt",
+   "grade": "A",
+   "score": 87.1,
+   "parsed": 328,
+   "unique": 310,
+   "tested": 310,
+   "alive": 173,
+   "unsupported": 18,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.5580645161290323,
+   "latency_ms": {
+    "median": 626,
+    "p90": 3612,
+    "min": 50,
+    "max": 7852,
+    "n": 173
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "DE",
+      2
+     ],
+     [
+      "IN",
+      1
+     ],
+     [
+      "LT",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Barabama/FreeNodes@main/nodes/clashmeta.yaml",
+   "grade": "A",
+   "score": 83.0,
+   "parsed": 323,
+   "unique": 278,
+   "tested": 278,
+   "alive": 50,
+   "unsupported": 45,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.17985611510791366,
+   "latency_ms": {
+    "median": 372,
+    "p90": 3194,
+    "min": 92,
+    "max": 5505,
+    "n": 50
+   },
+   "egress": {
+    "sampled": 4,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "IT",
+      1
+     ],
+     [
+      "JP",
+      1
+     ],
+     [
+      "NL",
+      1
+     ],
+     [
+      "US",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/anaer/Sub@main/clash.yaml",
+   "grade": "B",
+   "score": 78.1,
+   "parsed": 2121,
+   "unique": 1271,
+   "tested": 1271,
+   "alive": 41,
+   "unsupported": 849,
+   "garbage": 1,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.03225806451612903,
+   "latency_ms": {
+    "median": 712,
+    "p90": 3638,
+    "min": 20,
+    "max": 7852,
+    "n": 41
+   },
+   "egress": {
+    "sampled": 3,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "AE",
+      1
+     ],
+     [
+      "JP",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/singbox.json",
+   "grade": "B",
+   "score": 68.1,
+   "parsed": 637,
+   "unique": 357,
+   "tested": 357,
+   "alive": 298,
+   "unsupported": 280,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.834733893557423,
+   "latency_ms": {
+    "median": 303,
+    "p90": 1172,
+    "min": 20,
+    "max": 7064,
+    "n": 298
+   },
+   "egress": {
+    "sampled": 4,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "US",
+      2
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "JP",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/v2ray-base64.txt",
+   "grade": "B",
+   "score": 66.7,
+   "parsed": 692,
+   "unique": 373,
+   "tested": 373,
+   "alive": 308,
+   "unsupported": 93,
+   "garbage": 226,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.8257372654155496,
+   "latency_ms": {
+    "median": 294,
+    "p90": 1560,
+    "min": 20,
+    "max": 7064,
+    "n": 308
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "JP",
+      3
+     ],
+     [
+      "US",
+      2
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/clash.yaml",
+   "grade": "B",
+   "score": 66.7,
+   "parsed": 653,
+   "unique": 344,
+   "tested": 344,
+   "alive": 299,
+   "unsupported": 309,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.8691860465116279,
+   "latency_ms": {
+    "median": 302,
+    "p90": 1172,
+    "min": 20,
+    "max": 7064,
+    "n": 299
+   },
+   "egress": {
+    "sampled": 4,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "JP",
+      2
+     ],
+     [
+      "US",
+      2
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://clashnodefree.com/sub/shadowrocket.txt",
+   "grade": "B",
+   "score": 66.5,
+   "parsed": 4099,
+   "unique": 3070,
+   "tested": 3070,
+   "alive": 145,
+   "unsupported": 1029,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.04723127035830619,
+   "latency_ms": {
+    "median": 308,
+    "p90": 2849,
+    "min": 33,
+    "max": 7064,
+    "n": 145
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "US",
+      2
+     ],
+     [
+      "FI",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/mahdibland/V2RayAggregator@master/sub/sub_merge.txt",
+   "grade": "C",
+   "score": 64.8,
+   "parsed": 4216,
+   "unique": 3182,
+   "tested": 3182,
+   "alive": 145,
+   "unsupported": 1033,
+   "garbage": 1,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.04556882463859208,
+   "latency_ms": {
+    "median": 308,
+    "p90": 2849,
+    "min": 33,
+    "max": 7064,
+    "n": 145
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "NL",
+      3
+     ],
+     [
+      "US",
+      2
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/all/configs.txt",
+   "grade": "C",
+   "score": 61.7,
+   "parsed": 8308,
+   "unique": 7367,
+   "tested": 7367,
+   "alive": 743,
+   "unsupported": 757,
+   "garbage": 184,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.10085516492466404,
+   "latency_ms": {
+    "median": 487,
+    "p90": 3245,
+    "min": 20,
+    "max": 7852,
+    "n": 743
+   },
+   "egress": {
+    "sampled": 3,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "CA",
+      1
+     ],
+     [
+      "IT",
+      1
+     ],
+     [
+      "SE",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/all/clash.yaml",
+   "grade": "C",
+   "score": 61.7,
+   "parsed": 8160,
+   "unique": 7296,
+   "tested": 7296,
+   "alive": 725,
+   "unsupported": 864,
+   "garbage": 0,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.09936951754385964,
+   "latency_ms": {
+    "median": 498,
+    "p90": 3305,
+    "min": 20,
+    "max": 7852,
+    "n": 725
+   },
+   "egress": {
+    "sampled": 3,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "CH",
+      1
+     ],
+     [
+      "MY",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "url": "https://cdn.jsdelivr.net/gh/xiaoji235/airport-free/v2ray.txt",
+   "grade": "C",
+   "score": 60.7,
+   "parsed": 5686,
+   "unique": 4959,
+   "tested": 4959,
+   "alive": 120,
+   "unsupported": 584,
+   "garbage": 143,
+   "skipped": 0,
+   "rig_error": 0,
+   "alive_rate": 0.024198427102238355,
+   "latency_ms": {
+    "median": 351,
+    "p90": 4406,
+    "min": 50,
+    "max": 6934,
+    "n": 120
+   },
+   "egress": {
+    "sampled": 5,
+    "residential": 0,
+    "hosting": 0,
+    "countries": [
+     [
+      "US",
+      2
+     ],
+     [
+      "AT",
+      1
+     ],
+     [
+      "DE",
+      1
+     ],
+     [
+      "NL",
+      1
+     ]
+    ]
+   }
+  }
+ ]
+}
