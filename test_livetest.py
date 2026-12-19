@@ -9,6 +9,7 @@ against the sandbox binary on throwaway temp configs; it never touches
 Run from this directory:  python3 test_livetest.py
 """
 import base64
+import hashlib
 import json
 import os
 import socket
@@ -843,6 +844,180 @@ def test_save_latency_and_egress():
         check(f"save-lat/identity-{url.split('/')[-1]}", r["parsed"] == ident,
               f"parsed={r['parsed']} sum={ident} {r}")
 
+# ------------------------------------------- alive-nodes export (new) ---
+
+def test_alive_nodes_doc():
+    uuid = "11111111-2222-3333-4444-555555555555"
+    shared = ld.parse_uri(f"vless://{uuid}@10.9.0.1:443#shared")
+    fast = ld.parse_uri("trojan://sekrit-pw@10.9.0.2:443#fast")
+    ssnode = ld.parse_uri("ss://aes-256-gcm:ss-pw@10.9.0.3:8388#ss")
+    dead = ld.parse_uri(f"vless://{uuid}@10.9.0.4:443#dead")
+    rig = ld.parse_uri(f"vless://{uuid}@10.9.0.5:443#rig")
+    noms = ld.parse_uri(f"vless://{uuid}@10.9.0.6:443#noms")
+    nodes = [shared, fast, ssnode, dead, rig, noms]
+    keys = {id(n): ld.node_key(n) for n in nodes}
+    all_nodes = {keys[id(n)]: n for n in nodes}
+    verdicts = {
+        keys[id(shared)]: {"node": shared, "alive": True, "ms": 300},
+        keys[id(fast)]: {"node": fast, "alive": True, "ms": 100},
+        keys[id(ssnode)]: {"node": ssnode, "alive": True, "ms": 200},
+        keys[id(dead)]: {"node": dead, "alive": False, "ms": 8000},
+        keys[id(rig)]: {"node": rig, "alive": None, "reason": "rig_error"},
+        keys[id(noms)]: {"node": noms, "alive": True},
+    }
+    # shared appears in both subs; src must be the first (ranking order).
+    subs = [
+        ({"grade": "A", "score": 90}, "https://x/a.txt",
+         [keys[id(shared)], keys[id(ssnode)], keys[id(dead)],
+          keys[id(rig)]], 0, 0, 4, None),
+        ({"grade": "B", "score": 70}, "https://x/b.txt",
+         [keys[id(shared)], keys[id(fast)], keys[id(noms)]], 0, 0, 3, None),
+        ({"grade": "C", "score": 50}, "https://x/c.txt",
+         [], 0, 0, 0, "fetch boom"),
+    ]
+    doc = ld.build_alive_nodes_doc(subs, all_nodes, verdicts, "2026-12-19",
+                                   "2026-12-19T01:30:00+0800", "42-abcdef12",
+                                   "partial", False)
+    check("alive-doc/header-passthrough",
+          doc["schema_version"] == 1 and doc["date"] == "2026-12-19"
+          and doc["tested_at"] == "2026-12-19T01:30:00+0800"
+          and doc["sweep_id"] == "42-abcdef12"
+          and doc["status"] == "partial" and doc["complete"] is False,
+          f"got={ {k: doc[k] for k in doc if k != 'nodes'} }")
+    check("alive-doc/alive-only-count",
+          doc["alive_count"] == 4 and len(doc["nodes"]) == 4,
+          f"got={doc['alive_count']}")
+    check("alive-doc/ms-ascending-noms-last",
+          [e["ms"] for e in doc["nodes"]] == [100, 200, 300, None],
+          f"got={[e['ms'] for e in doc['nodes']]}")
+    check("alive-doc/proto-order",
+          [e["proto"] for e in doc["nodes"]]
+          == ["trojan", "ss", "vless", "vless"],
+          f"got={[e['proto'] for e in doc['nodes']]}")
+    expect_h = {hashlib.sha256(ld.node_key(n).encode("utf-8")).hexdigest()
+                for n in (shared, fast, ssnode, noms)}
+    check("alive-doc/hash-is-sha256-of-node-key",
+          {e["h"] for e in doc["nodes"]} == expect_h
+          and all(len(e["h"]) == 64 for e in doc["nodes"])
+          and ld.node_key_hash(ld.node_key(shared))
+          == hashlib.sha256(ld.node_key(shared).encode("utf-8")).hexdigest())
+    by_h = {e["h"]: e for e in doc["nodes"]}
+    shared_h = hashlib.sha256(ld.node_key(shared).encode("utf-8")).hexdigest()
+    fast_h = hashlib.sha256(ld.node_key(fast).encode("utf-8")).hexdigest()
+    check("alive-doc/src-first-subscription-wins",
+          by_h[shared_h]["src"] == "https://x/a.txt"
+          and by_h[fast_h]["src"] == "https://x/b.txt",
+          f"shared={by_h[shared_h]} fast={by_h[fast_h]}")
+    check("alive-doc/entry-keys-exact",
+          all(set(e) == {"h", "ms", "proto", "src"} for e in doc["nodes"]),
+          f"got={[sorted(e) for e in doc['nodes']]}")
+    blob = json.dumps(doc)
+    forbidden = ["10.9.0.1", "10.9.0.2", "10.9.0.3", uuid, "sekrit-pw",
+                 "ss-pw", "aes-256-gcm", "password", "uuid", "host",
+                 "8388"] + [ld.node_key(n) for n in nodes]
+    leaked = [s for s in forbidden if s in blob]
+    check("alive-doc/no-credentials-exported", not leaked,
+          f"leaked={leaked}")
+
+def _run_sweep_alive_mocks(tmp, deadline_minutes, include_error=False,
+                           alive_override=False):
+    """a: shared(300) + fast(100) + dead; b: shared again + trojan(200).
+    Optionally a third sub whose fetch fails (demotes ok -> partial)."""
+    uuid = "11111111-2222-3333-4444-555555555555"
+    ranking = [{"url": "https://x/a.txt", "grade": "A", "score": 90},
+               {"url": "https://x/b.txt", "grade": "B", "score": 70}]
+    if include_error:
+        ranking.append({"url": "https://x/err.txt", "grade": "C",
+                        "score": 50})
+    qpath = os.path.join(tmp, "q.json")
+    json.dump({"ranking": ranking}, open(qpath, "w"))
+    texts = {
+        "https://x/a.txt": (
+            f"vless://{uuid}@10.8.0.1:443#shared\n"
+            f"vless://{uuid}@10.8.0.2:443#fast\n"
+            f"vless://{uuid}@10.8.0.4:443#dead\n"),
+        "https://x/b.txt": (
+            f"vless://{uuid}@10.8.0.1:443#shared-again\n"
+            "trojan://sekrit-pw@10.8.0.3:443#trojan\n"),
+    }
+    ms = {"10.8.0.1": (True, 300), "10.8.0.2": (True, 100),
+          "10.8.0.3": (True, 200), "10.8.0.4": (False, 8000)}
+    old = (ld.QUALITY_JSON, ld.fetch, ld.test_batch, ld.DEADLINE_MINUTES,
+           ld.sample_egress)
+    ld.QUALITY_JSON, ld.DEADLINE_MINUTES = qpath, deadline_minutes
+    ld.fetch = lambda u: texts[u]
+    ld.test_batch = lambda nodes: [{"node": n, "alive": ms[n["host"]][0],
+                                    "ms": ms[n["host"]][1], "curl_code": 0}
+                                   for n in nodes]
+    ld.sample_egress = lambda subs, all_nodes, verdicts: {}
+    os.environ["OUT_JSON"] = os.path.join(tmp, "latest.json")
+    os.environ["OUT_DATED"] = os.path.join(tmp, "dated.json")
+    alive_path = os.path.join(tmp, "alive-nodes-latest.json")
+    if alive_override:
+        alive_path = os.path.join(tmp, "custom", "alive.json")
+        os.environ["OUT_ALIVE_JSON"] = alive_path
+    try:
+        rc = ld.run_sweep()
+        doc = json.load(open(os.path.join(tmp, "latest.json")))
+        alive_doc = json.load(open(alive_path))
+    finally:
+        (ld.QUALITY_JSON, ld.fetch, ld.test_batch, ld.DEADLINE_MINUTES,
+         ld.sample_egress) = old
+        for var in ("OUT_JSON", "OUT_DATED", "OUT_ALIVE_JSON"):
+            os.environ.pop(var, None)
+    return rc, doc, alive_doc
+
+def test_alive_nodes_sweep_export():
+    uuid = "11111111-2222-3333-4444-555555555555"
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, doc, alive = _run_sweep_alive_mocks(tmp, 60)
+    check("alive-sweep/complete-status-mirrors",
+          rc == 0 and doc["status"] == "ok" and doc["complete"] is True
+          and alive["status"] == "ok" and alive["complete"] is True
+          and alive["date"] == doc["date"]
+          and alive["tested_at"] == doc["tested_at"]
+          and alive["sweep_id"] == doc["sweep_id"],
+          f"doc={doc['status']}/{doc['complete']} "
+          f"alive={alive['status']}/{alive['complete']}")
+    check("alive-sweep/count-and-ms-order",
+          alive["alive_count"] == 3
+          and [e["ms"] for e in alive["nodes"]] == [100, 200, 300],
+          f"got={alive['nodes']}")
+    shared = ld.parse_uri(f"vless://{uuid}@10.8.0.1:443#shared")
+    shared_h = hashlib.sha256(ld.node_key(shared).encode("utf-8")).hexdigest()
+    by_h = {e["h"]: e for e in alive["nodes"]}
+    check("alive-sweep/shared-node-once-src-first-sub",
+          shared_h in by_h and by_h[shared_h]["src"] == "https://x/a.txt"
+          and by_h[shared_h]["proto"] == "vless",
+          f"got={by_h.get(shared_h)}")
+    blob = json.dumps(alive)
+    check("alive-sweep/no-credentials-exported",
+          all(s not in blob for s in ("10.8.0.1", uuid, "sekrit-pw")),
+          f"blob={blob[:200]}")
+    # partial (deadline hit before any batch): file still written, empty,
+    # status/complete mirror the liveness doc; OUT_ALIVE_JSON honored.
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, doc, alive = _run_sweep_alive_mocks(tmp, 0, alive_override=True)
+        default_written = os.path.exists(
+            os.path.join(tmp, "alive-nodes-latest.json"))
+    check("alive-sweep/partial-written-empty",
+          rc == 0 and doc["status"] == "partial"
+          and doc["complete"] is False
+          and alive["status"] == "partial" and alive["complete"] is False
+          and alive["alive_count"] == 0 and alive["nodes"] == [],
+          f"alive={alive}")
+    check("alive-sweep/out-alive-json-override",
+          not default_written)
+    # fetch error demotes ok -> partial in BOTH documents.
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, doc, alive = _run_sweep_alive_mocks(tmp, 60, include_error=True)
+    check("alive-sweep/fetch-error-demotion-mirrors",
+          doc["status"] == "partial" and doc["complete"] is True
+          and alive["status"] == "partial" and alive["complete"] is True
+          and alive["alive_count"] == 3,
+          f"doc={doc['status']}/{doc['complete']} "
+          f"alive={alive['status']}/{alive['complete']}")
+
 # ------------------------------------------------------------- constants ---
 
 def test_constants_and_docstring():
@@ -894,7 +1069,8 @@ def main():
                test_save_accounting_partial, test_latency_aggregation,
                test_egress_aggregation, test_sample_egress_orchestration,
                test_sample_egress_global_cap, test_egress_budget_constants,
-               test_save_latency_and_egress, test_constants_and_docstring,
+               test_save_latency_and_egress, test_alive_nodes_doc,
+               test_alive_nodes_sweep_export, test_constants_and_docstring,
                test_build_cfg_listen_localhost, test_batch_cfg_not_in_workspace]:
         try:
             fn()
