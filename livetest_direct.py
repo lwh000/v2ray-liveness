@@ -27,11 +27,23 @@ Usage on the box:
                                          # + liveness-YYYYMMDD.json (Asia/Shanghai date)
 Needs: ./xray binary (linux/amd64) in the same directory, python3 + pyyaml.
 
-Output files (both written on every save, including partial/error):
+Output files (all written on every save, including partial/error):
   liveness-latest.json   - overwritten each sweep
   liveness-YYYYMMDD.json - dated snapshot, date in Asia/Shanghai timezone
-Override with env OUT_JSON / OUT_DATED. status field: "ok" (complete),
-"partial" (internal deadline hit), "error" (0 nodes or sweep exception).
+  results/alive-nodes-latest.json - node-level alive list for rebuilding a
+    curated subscription with only measured-alive nodes. Each entry is
+    {h, ms, proto, src}: h is sha256 of the canonical node_key string,
+    ms the alive dial latency, proto the protocol, src the source
+    subscription URL (first subscription, in ranking order, containing
+    the node). No host/uuid/password/URI or any other credential is ever
+    written. Nodes are sorted by ms ascending. status/complete/date/
+    tested_at/sweep_id mirror the liveness document of the same save.
+Override with env OUT_JSON / OUT_DATED / OUT_ALIVE_JSON. Without
+OUT_ALIVE_JSON the alive list goes next to OUT_JSON when that is set,
+else to results/ under this script's directory (the CI publish step
+commits results/ wholesale, so no workflow change is needed to ship
+it). status field: "ok" (complete), "partial" (internal deadline hit),
+"error" (0 nodes or sweep exception).
 sweep_id is "$GITHUB_RUN_ID-$GITHUB_SHA[:8]" on CI, "local" otherwise.
 
 Per-subscription accounting (all counts are distinct entries; a node that
@@ -57,7 +69,7 @@ appears twice in one file counts once, so the identity below holds exactly):
                 ip-api.com/json through the node (hosting==false counts
                 residential; a failed query is not counted in sampled)
 """
-import base64, json, math, os, re, socket, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import base64, hashlib, json, math, os, re, socket, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -540,6 +552,68 @@ def node_key(n):
     if n["proto"] == "ss":
         k += f"|{n.get('method', '')}"
     return k
+
+def node_key_hash(key):
+    """sha256 hexdigest of a canonical node_key string. This is the only
+    node identity ever exported: the key itself embeds host + credential,
+    so it must never be written to a results file."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+def build_alive_nodes_doc(subs, all_nodes, verdicts, date, tested_at,
+                          sweep_id, status, complete):
+    """Node-level alive list (alive-nodes-latest.json document).
+
+    Only nodes whose verdict is alive True are listed, each as
+    {h, ms, proto, src} -- hash of the canonical node_key, alive dial
+    ms, protocol, and source subscription URL. No host, port, uuid,
+    password, method, or URI is exported.
+
+    src rule (deterministic): the same node often appears in several
+    subscriptions; src is the FIRST subscription in `subs` order (the
+    quality-ranking order the sweep loaded them in) that contains the
+    node. Fetch-error subscriptions never claim a node. Nodes are
+    sorted by ms ascending (missing ms last, hash as tiebreak) so the
+    file is stable across saves of the same verdicts."""
+    src_by_key = {}
+    for entry, url, skeys, parse_uns, garbage, parsed, err in subs:
+        if err is not None:
+            continue
+        for k in skeys:
+            src_by_key.setdefault(k, url)
+    nodes = []
+    for k, r in verdicts.items():
+        if not r or r.get("alive") is not True:
+            continue
+        ms = r.get("ms")
+        ms = int(ms) if isinstance(ms, (int, float)) \
+            and not isinstance(ms, bool) else None
+        proto = (all_nodes.get(k) or {}).get("proto") or k.split("|", 1)[0]
+        nodes.append({"h": node_key_hash(k), "ms": ms, "proto": proto,
+                      "src": src_by_key.get(k)})
+    nodes.sort(key=lambda e: (e["ms"] is None,
+                              e["ms"] if e["ms"] is not None else 0,
+                              e["h"]))
+    return {"schema_version": SCHEMA_VERSION,
+            "date": date,
+            "tested_at": tested_at,
+            "sweep_id": sweep_id,
+            "status": status,
+            "complete": complete,
+            "alive_count": len(nodes),
+            "nodes": nodes}
+
+def _alive_nodes_path(latest_path):
+    """Where alive-nodes-latest.json goes. OUT_ALIVE_JSON wins; else,
+    when OUT_JSON redirected the liveness output, sit next to it; else
+    results/ under the script directory, where the CI publish step's
+    `git add results/` picks it up without a workflow change."""
+    override = os.environ.get("OUT_ALIVE_JSON")
+    if override:
+        return override
+    if os.environ.get("OUT_JSON"):
+        return os.path.join(os.path.dirname(latest_path) or ".",
+                            "alive-nodes-latest.json")
+    return os.path.join(HERE, "results", "alive-nodes-latest.json")
 
 # ---------------------------------------------------------------------------
 # xray outbound construction
@@ -1048,6 +1122,7 @@ def run_sweep():
     cst_date = cst.strftime("%Y-%m-%d")
     latest_path = os.environ.get("OUT_JSON") or os.path.join(HERE, "liveness-latest.json")
     dated_path = os.environ.get("OUT_DATED") or os.path.join(HERE, f"liveness-{cst.strftime('%Y%m%d')}.json")
+    alive_path = _alive_nodes_path(latest_path)
     sid = _sweep_id()
     subs = []  # (entry, url, [deduped keys], parse_unsupported, garbage, parsed, error)
     keys = []
@@ -1118,6 +1193,17 @@ def run_sweep():
         for p in (latest_path, dated_path):
             with open(p, "w") as f:
                 json.dump(out, f, ensure_ascii=False, indent=1)
+        # Node-level alive list, same save rhythm as the liveness doc
+        # (every incremental/partial/error save rewrites it), mirroring
+        # the final -- possibly demoted -- status/complete above.
+        alive_doc = build_alive_nodes_doc(
+            subs, all_nodes, verdicts, out["date"], out["tested_at"],
+            out["sweep_id"], out["status"], out["complete"])
+        alive_dir = os.path.dirname(alive_path)
+        if alive_dir:
+            os.makedirs(alive_dir, exist_ok=True)
+        with open(alive_path, "w") as f:
+            json.dump(alive_doc, f, ensure_ascii=False, indent=1)
         return out
 
     try:
@@ -1176,7 +1262,7 @@ def run_sweep():
             print(f"egress sampling skipped: only {remaining / 60:.1f} min "
                   f"left of the {DEADLINE_MINUTES} min deadline")
         save("ok", True, verbose=True)
-        print("saved", latest_path, "and", dated_path)
+        print("saved", latest_path, "and", dated_path, "and", alive_path)
         return 0
     except Exception as e:
         try:
