@@ -2,14 +2,17 @@
 """Edgetunnel 面板每日优选 IP 优化(2026-12-31 落地)。
 
 候选 = 面板现有 ADD.txt + LancelotRar/best-cf-ips top50 + CF 官方
-IPv4 段采样,全部过滤到官方段内。Globalping 浙江移动探针(湖州/嘉兴
-ASN56041)TCP 443 全测 -> 杭州电信(ASN4134)复核双通 -> 双探针平均
-延迟取前 15 写回面板 KV(youxuan)的 ADD.txt。只写 ADD.txt,不动
-config.json/HOSTS/UUID。
+IPv4 段采样,全部过滤到官方段内。用户家里宽带联通、手机电信
+(2026-12-31 确认;此前浙江联通+杭州电信口径筛出的 IP 用户联通
+直连全红)。Globalping 联通探针(ASN4837,浙江无联通探针,用
+city 过滤实测 422,只用 ASN 过滤,城市由 Globalping 分配)TCP 443 全测 -> 杭州电信(ASN4134)
+复核双通 -> 按联通延迟优先取前 15 写回面板 KV(youxuan)的
+ADD.txt。只写 ADD.txt,不动 config.json/HOSTS/UUID。探针非用户
+家宽实测,最终以用户直连测速为准。
 
 护栏:
-- 双通不足 10 个或移动探针错误率 >30%:不写回,保留上一版,exit 0。
-- 双通 10-14 个:用移动单通最快者补齐 15,摘要中标注。
+- 双通不足 10 个或联通探针错误率 >30%:不写回,保留上一版,exit 0。
+- 双通 10-14 个:用联通单通最快者补齐 15,摘要中标注。
 - 写回后回读 ADD.txt 并拉 edge 订阅验证 15 vless+UR,异常自动回滚
   旧 ADD.txt 并 exit 1。
 - Globalping tests 自限 220/轮(无 token 限额 250/小时/IP)。
@@ -40,11 +43,15 @@ MAX_TESTS = 220
 OFFICIAL_SAMPLE = 60
 IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
-MOBILE_LOCS = [{"country": "CN", "city": "Huzhou", "asn": 56041},
-               {"country": "CN", "city": "Jiaxing", "asn": 56041}]
+# 注意:city+asn 组合过滤实测 422 no_probes_found(2026-12-31,探针
+#  churn/IPv4 可用性),只用 country+asn,探针城市由 Globalping 分配
+# (实测分到西安 ASN4837)。浙江无联通探针。
+UNICOM_LOCS = [{"country": "CN", "asn": 4837}]
 TELECOM_LOCS = [{"country": "CN", "city": "Hangzhou", "asn": 4134}]
 
+PREV_POOL = ['104.16.192.199', '104.17.128.148', '104.17.139.17', '104.17.142.247', '104.17.145.228', '104.17.158.158', '104.17.188.128', '104.18.124.205', '104.18.185.138', '104.18.223.142', '104.19.2.249', '104.19.203.228', '104.19.212.231', '104.19.43.206', '104.19.9.123', '104.21.70.5', '104.24.11.114', '104.24.56.98', '104.25.225.156', '104.25.244.61', '104.27.113.188', '108.162.198.200', '162.159.14.206', '162.159.194.187', '162.159.3.241', '162.159.33.145', '172.65.135.203']  # 2026-12-31 前候选池
 tests_used = 0
+probe_cities = set()
 
 
 def http(method, url, body=None, headers=None, timeout=30):
@@ -158,7 +165,7 @@ def gp_measure(ip, locations, rotate=0):
     order = [locations[rotate % len(locations)]] + \
             [l for l in locations if l is not locations[rotate % len(locations)]]
     last_err = None
-    for loc in order:
+    for loc in order[:2]:  # 主探针+一个备用,省 tests 预算
         if tests_used >= MAX_TESTS:
             return False, None, "test budget exhausted"
         body = {"type": "ping", "target": ip,
@@ -187,6 +194,9 @@ def gp_measure(ip, locations, rotate=0):
             if st.get("loss") is None:
                 last_err = "no loss stats"
                 continue
+            city = (results[0].get("probe") or {}).get("city")
+            if city:
+                probe_cities.add(city)
             return st["loss"] < 100, st.get("avg"), None
         except urllib.error.HTTPError as e:
             last_err = f"HTTP {e.code}"
@@ -231,15 +241,15 @@ def write_summary(summary):
     if path:
         lines = ["## Edgetunnel 优选 IP 每日优化", "",
                  f"- 结果: {summary['result']}",
-                 f"- 候选 {summary['candidates']} / 移动可达 "
-                 f"{summary['mobile_reachable']} / 双通 {summary['both']} / "
+                 f"- 候选 {summary['candidates']} / 联通可达 "
+                 f"{summary['unicom_reachable']} / 双通 {summary['both']} / "
                  f"探针 tests {summary['tests_used']}", ""]
         if summary.get("selected"):
-            lines += ["| IP | 来源 | 移动ms | 电信ms | 平均ms |",
+            lines += ["| IP | 来源 | 联通ms | 电信ms | 平均ms |",
                       "|---|---|---|---|---|"]
             for s in summary["selected"]:
                 lines.append(f"| {s['ip']} | {s['source']} | "
-                             f"{s['mobile_ms']} | {s['telecom_ms']} | "
+                             f"{s['unicom_ms']} | {s['telecom_ms']} | "
                              f"{s['avg_ms']} |")
         with open(path, "a", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
@@ -262,6 +272,8 @@ def main():
             sources.setdefault(ip, "public-top50")
     except Exception as e:  # noqa: BLE001
         print(f"public source fetch failed, continue: {e}", file=sys.stderr)
+    for ip in PREV_POOL:
+        sources.setdefault(ip, "prev-pool")
     for ip in sample_official(nets, OFFICIAL_SAMPLE):
         sources.setdefault(ip, "official-sample")
     candidates = [ip for ip in sources if in_official(ip, nets)]
@@ -269,35 +281,36 @@ def main():
     print(f"candidates={len(candidates)} dropped_non_official={dropped} "
           f"current={len(current)}")
 
-    mobile = probe_all(candidates, MOBILE_LOCS)
-    mobile_ok = {ip: ms for ip, (ok, ms, err) in mobile.items() if ok}
-    mobile_err = sum(1 for ok, ms, err in mobile.values() if err)
-    print(f"mobile reachable={len(mobile_ok)} errors={mobile_err}")
+    unicom = probe_all(candidates, UNICOM_LOCS)
+    unicom_ok = {ip: ms for ip, (ok, ms, err) in unicom.items() if ok}
+    unicom_err = sum(1 for ok, ms, err in unicom.values() if err)
+    print(f"unicom reachable={len(unicom_ok)} errors={unicom_err}")
 
     summary = {"candidates": len(candidates),
-               "mobile_reachable": len(mobile_ok),
-               "mobile_errors": mobile_err, "both": 0,
+               "unicom_reachable": len(unicom_ok),
+               "unicom_errors": unicom_err, "both": 0,
                "tests_used": tests_used, "selected": []}
-    if candidates and mobile_err / len(candidates) > 0.30:
-        summary["result"] = "skipped: mobile probe error ratio >30%, kept previous"
+    if candidates and unicom_err / len(candidates) > 0.30:
+        summary["result"] = "skipped: unicom probe error ratio >30%, kept previous"
         write_summary(summary)
         return 0
 
-    # 电信复核:移动可达按延迟升序,受剩余预算封顶
-    ranked_mobile = sorted(mobile_ok, key=lambda ip: mobile_ok[ip] or 9999)
+    # 电信复核:联通可达按延迟升序,受剩余预算封顶
+    ranked_unicom = sorted(unicom_ok, key=lambda ip: unicom_ok[ip] or 9999)
     budget_left = MAX_TESTS - tests_used
-    telecom = probe_all(ranked_mobile[:budget_left], TELECOM_LOCS)
+    telecom = probe_all(ranked_unicom[:budget_left], TELECOM_LOCS)
     both = []
     for ip, (ok, ms, err) in telecom.items():
         if ok:
-            m_ms = mobile_ok[ip] or 9999
+            m_ms = unicom_ok[ip] or 9999
             t_ms = ms or 9999
             both.append({"ip": ip, "source": sources[ip],
-                         "mobile_ms": round(m_ms, 1),
+                         "unicom_ms": round(m_ms, 1),
                          "telecom_ms": round(t_ms, 1),
                          "avg_ms": round((m_ms + t_ms) / 2, 1)})
-    both.sort(key=lambda s: s["avg_ms"])
+    both.sort(key=lambda s: s["unicom_ms"])
     summary["both"] = len(both)
+    summary["probe_cities"] = sorted(probe_cities)
     summary["tests_used"] = tests_used
     print(f"both reachable={len(both)} tests_used={tests_used}")
 
@@ -310,14 +323,14 @@ def main():
     selected = both[:TARGET]
     if len(selected) < TARGET:
         chosen = {s["ip"] for s in selected}
-        for ip in ranked_mobile:
+        for ip in ranked_unicom:
             if len(selected) >= TARGET:
                 break
             if ip not in chosen:
-                selected.append({"ip": ip, "source": sources[ip] + "+mobile-only",
-                                 "mobile_ms": round(mobile_ok[ip] or 9999, 1),
+                selected.append({"ip": ip, "source": sources[ip] + "+unicom-only",
+                                 "unicom_ms": round(unicom_ok[ip] or 9999, 1),
                                  "telecom_ms": None,
-                                 "avg_ms": round(mobile_ok[ip] or 9999, 1)})
+                                 "avg_ms": round(unicom_ok[ip] or 9999, 1)})
     summary["selected"] = selected
 
     new_add = "\n".join(f"{s['ip']}:443#优选{i + 1:02d}"
