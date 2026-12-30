@@ -1,0 +1,36 @@
+name: edt-ip-optimize
+
+# Edgetunnel 面板每日优选 IP:浙江移动+杭州电信双探针筛选后写回
+# 面板 KV ADD.txt。03:40 CST = 19:40 UTC。
+on:
+  schedule:
+    - cron: "40 19 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "edt_ip_optimize.py"
+      - ".github/workflows/edt-ip.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edt-ip-optimize
+  cancel-in-progress: false
+
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Optimize Edgetunnel preferred IPs
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}
+        run: python3 edt_ip_optimize.py
