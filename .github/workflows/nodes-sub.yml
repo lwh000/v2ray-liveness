@@ -19,8 +19,6 @@ jobs:
     env:
       TZ: Asia/Shanghai
       RESULTS_DIR: results
-      NODES_SUB_PRIVATE_DIR: ${{ runner.temp }}/nodes-sub-private
-      NODES_SUB_OUT_DIR: ${{ runner.temp }}/nodes-sub-out
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       KV_NAMESPACE_ID: ${{ secrets.KV_NAMESPACE_ID }}
@@ -32,6 +30,9 @@ jobs:
         run: pip install --quiet pyyaml
 
       - name: Rebuild and publish
+        env:
+          NODES_SUB_PRIVATE_DIR: ${{ runner.temp }}/nodes-sub-private
+          NODES_SUB_OUT_DIR: ${{ runner.temp }}/nodes-sub-out
         run: >-
           python3 nodes_sub_rebuild.py --china-multi-operator
           --china-candidates 700 --china-target-final 30
